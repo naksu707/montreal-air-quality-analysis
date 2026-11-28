@@ -3,8 +3,11 @@
 # Montréal Air Quality Analysis
 ### Daily air quality, weather and pollution-day prediction for Montréal (2013–2025)
 
-<p>
-<img src="https://img.shields.io/badge/Python-3776AB?style=for-the-badge&logo=python&logoColor=white" /> <img src="https://img.shields.io/badge/pandas-150458?style=for-the-badge&logo=pandas&logoColor=white" /> <img src="https://img.shields.io/badge/Jupyter-F37626?style=for-the-badge&logo=jupyter&logoColor=white" /> <img src="https://img.shields.io/badge/scikit--learn-F7931E?style=for-the-badge&logo=scikitlearn&logoColor=white" />
+<p align="center">
+<img src="https://img.shields.io/badge/Python-8B74C4?style=for-the-badge&logo=python&logoColor=FDDE70" alt="Python" />
+<img src="https://img.shields.io/badge/pandas-734D72?style=for-the-badge&logo=pandas&logoColor=FDDE70" alt="pandas" />
+<img src="https://img.shields.io/badge/Jupyter-FB8A6A?style=for-the-badge&logo=jupyter&logoColor=white" alt="Jupyter" />
+<img src="https://img.shields.io/badge/scikit--learn-FDDE70?style=for-the-badge&logo=scikitlearn&logoColor=734D72" alt="scikit-learn" />
 </p>
 
 **In collaboration with Concordia University (Montréal) · Next-Generation Cities Institute (NGCI)**
