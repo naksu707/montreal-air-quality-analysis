@@ -68,20 +68,27 @@ This project builds a **clean daily air-quality dataset** from the city's monito
 
 ## 📍 Monitoring network
 
-The analysis uses **8 of the 9 open stations** on the official list. Closed and historical stations were removed, and temporary stations were excluded because they move between sites.
+The analysis covers the **9 sectors of the current network**, one per open station, and the sector boundaries are not changed. Only the open stations define the sectors because the model is meant to support decisions with the data that will keep being published. Temporary stations were excluded because they move between sites.
 
-| ID | Station | Coverage |
-|---|---|---|
-| 3 | Saint-Jean-Baptiste | 2013–2025 |
-| 6 | Anjou | 2020–2025 |
-| 17 | Caserne 17 | 2014–2025 |
-| 31 | Saint-Dominique | 2016–2025 |
-| 55 | Rivière-des-Prairies | 2013–2025 |
-| 80 | Saint-Joseph | 2013–2025 |
-| 99 | Sainte-Anne-de-Bellevue | 2013–2025 |
-| 103 | York/Roberval | 2016–2025 |
+| Sector | Open station | Coverage | Data from a closed station (`DATA_SOURCE`) |
+|---|---|---|---|
+| Saint-Jean-Baptiste | 3 | 2013–2025 | — |
+| Anjou | 6 | 2020–2025 | **7 Chénier**, 2013–2018 (`predecessor`, no O₃) |
+| Caserne 17 | 17 | 2014–2025 | **29 Parc Pilon**, January–April 2013 (`predecessor`) |
+| Saint-Dominique | 31 | 2016–2025 | **61 Maisonneuve**, 2013–2015 (`predecessor`, no PM2.5) |
+| Autoroute 13 | 33 | no data | **66 Aéroport de Montréal**, 2013–2025 (`substitute`) |
+| Rivière-des-Prairies | 55 | 2013–2025 | — |
+| Saint-Joseph | 80 | 2013–2025 | — |
+| Sainte-Anne-de-Bellevue | 99 | 2013–2025 | — |
+| York/Roberval | 103 | 2016–2025 | none: fewer years, less resolving power |
 
-> **Station 33 (Autoroute 13)** is open on the official list but has **no data** in any of the 13 files. It is not replaced by a nearby station; the map shows its sector as *no data* instead of interpolating values.
+> **Predecessors.** When an open station started after 2013, its sector is trained with the closed station that measured in the same sector before it (0.4–1.3 km away), only for the days before the open station started. The predecessor's data keep their real station number and location: they are not relabelled as the open station's data, but used to train the sector. Station 61 reads much higher NO₂ than station 31 (median 28.0 vs 16.7 µg/m³), so results for the Saint-Dominique sector are also checked without it.
+>
+> **Why station 66 represents the Autoroute 13 sector.** Station **33 (Autoroute 13)** is listed as open but has **no data** in any of the 13 files: it is a new near-road station whose data are not yet published. Station **66** is listed as closed only because it was **removed in January 2026** for construction at Montréal-Trudeau airport (it is to be relocated), and it has a **complete 2013–2025 series**. It is **2.1 km** from station 33, in the same sector, while every other open station is more than 12 km away. Caveat: station 66 is influenced by air traffic, station 33 by road traffic.
+>
+> **Sectors without a predecessor.** York/Roberval (103) has data only from 2016. It is still used to train its zone, with less resolving power.
+>
+> The columns `SECTOR_STATION`, `SECTOR_NAME` and `DATA_SOURCE` record the sector each row represents. Details in [`data_preparation.md`](RSQA%20-%20Multi-Polluants%20(en%20continu)/data_preparation.md) (section 4).
 
 ![Air quality monitoring stations in Montréal](img/initial_map_mtl.jpg)
 
@@ -107,9 +114,9 @@ Full details, decisions and column dictionary: **[`data_preparation.md`](RSQA%20
 - 6 station-days with NO₂ stuck at exactly 0 for 24 hours were set to missing.
 - 7 isolated local PM2.5 spikes were **kept and flagged**, not deleted.
 - Real network-wide episodes, such as the **June 2023 wildfire smoke**, were kept. The IQR rule was not used to delete values because it would remove real high-pollution days.
-- Missing values come from sensor downtime and are **not imputed**.
+- Missing values come from sensor downtime, or from a pollutant a predecessor did not measure, and are **not imputed**.
 
-**Result:** 32,567 station-days, 8 stations, no duplicates and 25 columns.
+**Result:** 40,635 station-days, 9 sectors (12 stations), no duplicates and 28 columns.
 
 ---
 
@@ -127,14 +134,14 @@ Each station-day is classified against the **WHO 2021 Air Quality Guidelines**:
 
 | Class | Rule | Station-days | Share |
 |---|---|---|---|
-| **Bon** | index ≤ 100 | 26,220 | 80.5% |
-| **Acceptable** | 100 < index ≤ 200 | 5,936 | 18.2% |
-| **Mauvais** | index > 200 | 411 | 1.3% |
+| **Bon** | index ≤ 100 | 32,023 | 78.8% |
+| **Acceptable** | 100 < index ≤ 200 | 8,012 | 19.7% |
+| **Mauvais** | index > 200 | 600 | 1.5% |
 
 **What the data shows**
-- **O₃** is the dominant pollutant on most days but never drives a *Mauvais* day; *Mauvais* days come from **NO₂** (219) and **PM2.5** (192).
-- The share of *Bon* days rose from about 76–80% (2013–2018) to about 80–84% (from 2019).
-- *Mauvais* days peak in **2023 and 2025**, years with network-wide PM2.5 episodes.
+- **O₃** is the dominant pollutant on most days but never drives a *Mauvais* day; *Mauvais* days come from **NO₂** (372) and **PM2.5** (228).
+- The share of *Bon* days rose from about 66–81% (2013–2018) to about 80–83% (from 2019). Part of the low early share comes from the predecessor station 61.
+- *Mauvais* days peak in **2025** (network-wide PM2.5 episodes) and in **2013–2015**.
 
 **Regulatory context:** Québec's **IQA** (MELCCFP) uses per-pollutant sub-indices with categories *Bon*, *Acceptable* and *Mauvais*, and Canada's **AQHI** combines the three pollutants (Québec uses Info-Smog instead). The project follows the stricter WHO 2021 guidelines and keeps the IQA category names.
 
@@ -144,19 +151,19 @@ Each station-day is classified against the **WHO 2021 Air Quality Guidelines**:
 
 Notebook: **[`03_exploratory_analysis.ipynb`](RSQA%20-%20Multi-Polluants%20(en%20continu)/03_exploratory_analysis.ipynb)** · figures in [`figures/`](RSQA%20-%20Multi-Polluants%20(en%20continu)/figures/).
 
-Each chart was chosen with ***The Graphic Continuum*** (Schwabish & Ribecca), which groups charts by the question they answer: distribution, time, comparing categories, part-to-whole, relationship and geospatial. Charts that compare years use only the four stations that cover the whole period (3, 55, 80, 99).
+Each chart was chosen with ***The Graphic Continuum*** (Schwabish & Ribecca), which groups charts by the question they answer: distribution, time, comparing categories, part-to-whole, relationship and geospatial. Charts that compare years use only the five stations that cover the whole period (3, 55, 66, 80, 99); charts that compare stations show the predecessors at their real location.
 
 | Family | Main finding |
 |---|---|
-| Distribution | NO₂ exceeds its guideline most often (≈ 14% of days); NO₂ and PM2.5 are right-skewed, O₃ is symmetric. |
-| Time — trend | NO₂ −30% and PM2.5 −20% between 2013–2015 and 2023–2025; O₃ did not improve. |
+| Distribution | NO₂ exceeds its guideline most often (≈ 16% of days); NO₂ and PM2.5 are right-skewed, O₃ is symmetric. |
+| Time — trend | NO₂ −26% and PM2.5 −22% between 2013–2015 and 2023–2025; O₃ did not improve. |
 | Time — season | NO₂ peaks in winter, O₃ in spring–summer, PM2.5 in winter and early summer. |
 | Time — week | NO₂ is ≈ 40% lower on Sundays than mid-week: a traffic signature. |
 | Time — calendar | Exceedances shifted from winter (NO₂) to summer (wildfire smoke) from 2023. |
-| Comparing categories | Central stations exceed a guideline on ≈ 1 day in 4; the west end on ≈ 1 in 8. |
+| Comparing categories | Central stations and the airport exceed a guideline on ≈ 1 day in 4–5; the west end on ≈ 1 in 8. The predecessor Maisonneuve (61) on 62%. |
 | Part-to-whole | *Mauvais* days come from NO₂ in winter and from PM2.5 in summer, never from O₃. |
 | Relationship | Pollutant relationships change sign between winter and summer. |
-| Geospatial | Air quality worsens from the west and north of the island towards the centre and east. |
+| Geospatial | Air quality is worst near traffic (centre, east and the airport) and best at the west end and north. |
 
 ![Exceedance rate by station](RSQA%20-%20Multi-Polluants%20(en%20continu)/figures/12_geospatial_station_map.png)
 
@@ -170,9 +177,11 @@ Each chart was chosen with ***The Graphic Continuum*** (Schwabish & Ribecca), wh
 
 ## 🌦️ Atmospheric data
 
-Daily files for each station (`at_data_<station>.csv`, 2,922 days from 2013 to 2020) with:
+Daily files for each of the 9 sectors (`at_data_<station>.csv`, 2,922 days from 2013 to 2020) with:
 
 `TMAX`, `TMIN`, `PREC`, solar radiation (`ALLSKY_SFC_SW_DWN`), UV (`ALLSKY_SFC_UVA`, `ALLSKY_SFC_UVB`, `ALLSKY_SFC_UV_INDEX`), relative humidity (`RH2M`), surface pressure (`PS`), wind speed range (`WS2M_RANGE`, `WS10M_RANGE`) and wind direction (`WD2M`, `WD10M`).
+
+**Joining with air quality:** by `DATE` and `SECTOR_STATION`. Each sector file also goes with its predecessor rows, and the Autoroute 13 file (`at_data_autoroute13.csv`) goes with the rows of station 66, 2.1 km away.
 
 **Known limitations**
 - **Coarse resolution:** all stations fall in one NASA POWER grid cell, so those variables are identical for every station. Only temperature and precipitation differ.
@@ -181,15 +190,6 @@ Daily files for each station (`at_data_<station>.csv`, 2,922 days from 2013 to 2
 - **Shorter period:** atmospheric data ends in 2020, while air quality runs to 2025.
 
 **2021–2025 and validation:** CHIRPS/CHIRTS data for 2021–2025 will not be published until 2027, after this research ends. The measured data for 2021–2025 requested through NGCI (**Hydro-Québec**, and a database generated from a calibrated model) will therefore be used as a **validation set**, assessed before it is integrated.
-
----
-
-## 🧠 Modelling plan
-
-- **Target:** `TIPO_DIA` (Bon / Acceptable / Mauvais) or `EXCEEDS_WHO`.
-- **Inputs:** atmospheric variables, calendar features (season, day of the week), station and previous days' pollution, as suggested by the exploratory analysis. **Same-day pollutant values are not used as inputs**, since the target is computed from them.
-- **Validation:** time-based split: train on 2013–2020 and validate on 2021–2025 with the NGCI / Hydro-Québec data, not a random split.
-- **Metrics:** F1-macro and PR-AUC instead of accuracy, because *Mauvais* days are only 1.3% of the data.
 
 ---
 

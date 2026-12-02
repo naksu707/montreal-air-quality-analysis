@@ -12,9 +12,20 @@ Salida (una fila por estación y día):
     rsqa_build_report.csv        -> diagnóstico por archivo (filas, fechas, tokens, etc.)
     rsqa_station_report.csv      -> estaciones incluidas y excluidas, con el motivo
 
-Decisiones principales (ver docs/data_preparation.md):
+Decisiones principales (ver data_preparation.md, en esta misma carpeta):
   * Estaciones: solo las de estado "ouvert" en la lista oficial (red permanente actual).
     Se excluyen las cerradas y las temporales ("temp"), que cambian de ubicación.
+    Los límites de los sectores (uno por estación abierta) no se modifican.
+  * Fuentes de sector: algunas estaciones cerradas aportan datos al sector de una abierta.
+      - Antecesoras: estaciones cerradas del mismo sector que midieron ANTES de que empezara
+        la estación abierta. Se usan solo para fechas anteriores a su inicio:
+        7 Chénier -> sector 6 Anjou, 29 Parc Pilon -> sector 17 Caserne 17,
+        61 Maisonneuve -> sector 31 Saint-Dominique.
+      - Sustituta: la estación 33 (Autoroute 13) está abierta pero no tiene datos en 2013-2025.
+        Su sector se representa con la estación 66 (Aéroport de Montréal, a 2,1 km), que midió
+        hasta el 31-12-2025 y fue retirada en enero de 2026 por obras en el aeropuerto.
+    Los datos conservan el número, el nombre y las coordenadas reales de la estación que midió;
+    las columnas SECTOR_STATION, SECTOR_NAME y DATA_SOURCE indican el sector que representan.
   * Unidades: NO2 y O3 vienen en ppb en los archivos del RSQA; se convierten a µg/m³
     (25 °C, 1 atm) para compararlos con las guías OMS 2021. PM2.5 ya viene en µg/m³.
   * Hora: desde 2013 el RSQA marca el FINAL de la hora. El día va de 01:00 a 24:00.
@@ -90,6 +101,24 @@ STATION_REPORT_NAME = "rsqa_station_report.csv"
 # "ouvert" = red permanente actual. Se excluyen "fermé", "fermé-historical" y "temp".
 # Para incluir todas las estaciones con datos, use STATION_STATUS_KEEP = None.
 STATION_STATUS_KEEP: set[str] | None = {"ouvert"}
+
+# Fuentes de sector: {estación con datos: (estación abierta cuyo sector representa, tipo)}.
+#   "predecessor": estación cerrada del mismo sector; solo se usan sus días ANTERIORES
+#                  al primer dato de la estación abierta (nunca hay dos series a la vez).
+#   "substitute":  representa el sector de una estación abierta que no tiene datos.
+# 7 Chénier (2013-2018, 1,3 km)      -> sector 6 Anjou (datos desde 2020)
+# 29 Parc Pilon (ene-abr 2013, 0,4 km) -> sector 17 Caserne 17 (datos desde 2014)
+# 61 Maisonneuve (2013-2015, 1,3 km) -> sector 31 Saint-Dominique (datos desde 2016)
+# 66 Aéroport (2013-2025, 2,1 km)    -> sector 33 Autoroute 13 (sin datos; retirada en enero de 2026
+#                                       por obras del aeropuerto, según la Ville de Dorval y ADM)
+# La 13 Drummond (solo PM2.5, mismo sector 31) no se usa: cada fila viene de una sola estación.
+# Para usar solo las estaciones abiertas, use SECTOR_SOURCES = {}.
+SECTOR_SOURCES: dict[int, tuple[int, str]] = {
+    7: (6, "predecessor"),
+    29: (17, "predecessor"),
+    61: (31, "predecessor"),
+    66: (33, "substitute"),
+}
 STATION_FILE_PATTERNS = ["lista-estaciones*.csv", "liste-des-stations*.csv"]
 
 
@@ -253,7 +282,8 @@ def find_station_file(stations_file: Path | None, script_dir: Path) -> Path:
     """Busca la lista oficial de estaciones del RSQA."""
     if stations_file is not None:
         return stations_file
-    for folder in (script_dir, script_dir.parent, Path.cwd(), script_dir / "datasets", Path.cwd() / "datasets"):
+    for folder in (script_dir, script_dir.parent, script_dir.parent / "RSQA - liste des stations",
+                   Path.cwd(), script_dir / "datasets", Path.cwd() / "datasets"):
         for pattern in STATION_FILE_PATTERNS:
             files = sorted(folder.glob(pattern))
             if files:
@@ -287,6 +317,9 @@ def select_stations(hourly: pd.DataFrame, stations: pd.DataFrame) -> tuple[pd.Da
         first_timestamp=("TIMESTAMP", "min"),
         last_timestamp=("TIMESTAMP", "max"),
     )
+    # Primer instante con al menos un contaminante medido (hay estaciones con filas vacías antes de empezar)
+    measured = hourly[hourly[POLLUTANTS].notna().any(axis=1)]
+    counts["first_valid_timestamp"] = measured.groupby("NUMERO_STATION")["TIMESTAMP"].min()
     report = stations.set_index("NUMERO_STATION").join(counts, how="outer")
     report["STATUT"] = report["STATUT"].fillna("not in station list")
     report["has_data"] = report["hourly_rows"].notna()
@@ -294,15 +327,56 @@ def select_stations(hourly: pd.DataFrame, stations: pd.DataFrame) -> tuple[pd.Da
         report["included"] = report["has_data"]
     else:
         report["included"] = report["STATUT"].isin(STATION_STATUS_KEEP) & report["has_data"]
-    report["reason"] = np.select(
-        [report["included"],
-         ~report["has_data"] & report["STATUT"].isin(STATION_STATUS_KEEP or set()),
-         ~report["has_data"]],
-        ["included", "status kept but no data in the hourly files", "no data in the hourly files"],
-        default="excluded by status: " + report["STATUT"],
-    )
-    keep = report.index[report["included"]]
-    return hourly[hourly["NUMERO_STATION"].isin(keep)].copy(), report.reset_index()
+
+    # Fuentes de sector: la estación cerrada entra con los datos del sector que representa
+    sources = {data_st: (sector_st, kind) for data_st, (sector_st, kind) in SECTOR_SOURCES.items()
+               if data_st in report.index and report.at[data_st, "has_data"]
+               and sector_st in report.index
+               and report.at[sector_st, "STATUT"] in (STATION_STATUS_KEEP or {report.at[sector_st, "STATUT"]})}
+    sources = {d: v for d, v in sources.items()
+               if v[1] == "predecessor" or not report.at[v[0], "has_data"]}
+    report["SECTOR_STATION"] = report.index.map(lambda i: sources.get(i, (i, ""))[0])
+    report.loc[report.index.isin(list(sources)), "included"] = True
+    represented_by = {sector_st: data_st for data_st, (sector_st, kind) in sources.items() if kind == "substitute"}
+
+    # Antecesoras: solo los datos anteriores al primer dato de la estación abierta
+    hourly = hourly[hourly["NUMERO_STATION"].isin(report.index[report["included"]])].copy()
+    report["hourly_rows_after_open_start"] = 0
+    for data_st, (sector_st, kind) in sources.items():
+        if kind != "predecessor" or not report.at[sector_st, "has_data"]:
+            continue
+        start = report.at[sector_st, "first_valid_timestamp"]
+        late = (hourly["NUMERO_STATION"] == data_st) & (hourly["TIMESTAMP"] > start)
+        report.at[data_st, "hourly_rows_after_open_start"] = int(late.sum())
+        hourly = hourly[~late]
+
+    def reason(i: int) -> str:
+        if i in sources:
+            sector_st, kind = sources[i]
+            return (f"included as predecessor of station {sector_st} (data before it started)"
+                    if kind == "predecessor" else f"included as substitute for station {sector_st}")
+        if i in represented_by:
+            return f"status kept but no data: represented by substitute station {represented_by[i]}"
+        if report.at[i, "included"]:
+            return "included"
+        if not report.at[i, "has_data"]:
+            return ("status kept but no data in the hourly files"
+                    if report.at[i, "STATUT"] in (STATION_STATUS_KEEP or set()) else "no data in the hourly files")
+        return f"excluded by status: {report.at[i, 'STATUT']}"
+
+    report["reason"] = [reason(i) for i in report.index]
+    report.index.name = "NUMERO_STATION"
+    return hourly, report.reset_index()
+
+
+def add_sector_columns(daily: pd.DataFrame, stations: pd.DataFrame) -> pd.DataFrame:
+    """Sector que representa cada fila y de dónde vienen sus datos (estación abierta, antecesora o sustituta)."""
+    names = stations.set_index("NUMERO_STATION")["STATION_NAME"]
+    daily["SECTOR_STATION"] = daily["NUMERO_STATION"].map(lambda s: SECTOR_SOURCES.get(s, (s, ""))[0])
+    daily["SECTOR_NAME"] = daily["SECTOR_STATION"].map(names)
+    daily["DATA_SOURCE"] = daily["NUMERO_STATION"].map(
+        lambda s: SECTOR_SOURCES[s][1] if s in SECTOR_SOURCES else "open station")
+    return daily
 
 
 # ---------------------------------------------------------------------------
@@ -401,13 +475,19 @@ def main() -> None:
     stations = load_stations(find_station_file(args.stations_file, script_dir))
     hourly, station_report = select_stations(hourly, stations)
     print("\nEstaciones incluidas:", sorted(station_report.loc[station_report["included"], "NUMERO_STATION"]))
+    for data_st, (sector_st, kind) in SECTOR_SOURCES.items():
+        print(f"[{kind.upper()}] Estación {data_st} -> sector de la estación {sector_st}")
     excluded = station_report[~station_report["included"] & station_report["has_data"]]
     print("Estaciones con datos excluidas:",
           ", ".join(f"{n} ({s})" for n, s in zip(excluded["NUMERO_STATION"], excluded["STATUT"])))
     no_data = station_report[station_report["STATUT"].isin(STATION_STATUS_KEEP or set()) & ~station_report["has_data"]]
-    if len(no_data):
-        print("[AVISO] Estaciones abiertas sin datos en 2013-2025:",
-              ", ".join(f"{n} {name}" for n, name in zip(no_data["NUMERO_STATION"], no_data["STATION_NAME"])))
+    for n, name in zip(no_data["NUMERO_STATION"], no_data["STATION_NAME"]):
+        substitutes = [d for d, (sec, kind) in SECTOR_SOURCES.items() if sec == n and kind == "substitute"]
+        if substitutes:
+            print(f"[SUSTITUCIÓN] Estación {n} {name} sin datos en 2013-2025: "
+                  f"su sector se representa con la estación {substitutes[0]}.")
+        else:
+            print(f"[AVISO] Estación abierta sin datos en 2013-2025: {n} {name}")
 
     # Filas repetidas (misma estación y hora): se conserva la primera
     dup = hourly.duplicated(["NUMERO_STATION", "TIMESTAMP"])
@@ -422,10 +502,12 @@ def main() -> None:
     daily.loc[daily["O3_N_HOURS"] < MIN_VALID_HOURS, "O3_MDA8"] = np.nan
     daily = classify(daily).reset_index()
 
-    daily = daily.merge(stations, on="NUMERO_STATION", how="left")
+    daily = daily.merge(stations.drop(columns="STATUT"), on="NUMERO_STATION", how="left")
+    daily = add_sector_columns(daily, stations)
 
     output_cols = [
-        "NUMERO_STATION", "STATION_NAME", "LATITUDE", "LONGITUDE", "ELEVATION_M", "DATE",
+        "NUMERO_STATION", "STATION_NAME", "LATITUDE", "LONGITUDE", "ELEVATION_M",
+        "SECTOR_STATION", "SECTOR_NAME", "DATA_SOURCE", "DATE",
         "NO2_MEAN", "PM25_MEAN", "O3_MDA8",                  # métricas de clasificación (µg/m³)
         "NO2_MEDIAN", "PM25_MEDIAN", "O3_MEAN", "O3_MEDIAN",  # variables adicionales (µg/m³)
         "NO2_N_HOURS", "PM25_N_HOURS", "O3_N_HOURS", "O3_N_8H_WINDOWS",
@@ -443,8 +525,9 @@ def main() -> None:
 
     print("\n--- RESUMEN ---")
     print(f"Filas (estación-día): {len(daily):,}")
-    print(f"Estaciones: {daily['NUMERO_STATION'].nunique()} | "
+    print(f"Estaciones: {daily['NUMERO_STATION'].nunique()} | Sectores: {daily['SECTOR_STATION'].nunique()} | "
           f"Rango: {daily['DATE'].min():%Y-%m-%d} a {daily['DATE'].max():%Y-%m-%d}")
+    print("\nDATA_SOURCE:\n" + daily["DATA_SOURCE"].value_counts().to_string())
     print("\nTIPO_DIA:\n" + daily["TIPO_DIA"].value_counts().to_string())
     print("\nDOMINANT:\n" + daily["DOMINANT"].value_counts().to_string())
     print("\nN_POLLUTANTS:\n" + daily["N_POLLUTANTS"].value_counts().sort_index().to_string())
