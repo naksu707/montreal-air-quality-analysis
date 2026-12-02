@@ -152,7 +152,7 @@ Each station-day is classified against the **WHO 2021 Air Quality Guidelines**:
 
 Notebook: **[`03_exploratory_analysis.ipynb`](RSQA%20-%20Multi-Polluants%20(en%20continu)/03_exploratory_analysis.ipynb)** · figures in [`figures/`](RSQA%20-%20Multi-Polluants%20(en%20continu)/figures/).
 
-Each chart was chosen with ***The Graphic Continuum*** (Schwabish & Ribecca), which groups charts by the question they answer: distribution, time, comparing categories, part-to-whole, relationship and geospatial. Charts that compare years use only the five stations that cover the whole period (3, 55, 66, 80, 99); charts that compare stations show the predecessors at their real location.
+Each chart was chosen with ***The Graphic Continuum*** (Schwabish & Ribecca), which groups charts by the question they answer: distribution, time, comparing categories, part-to-whole, relationship and geospatial. Charts that compare years use only the five stations that cover the whole period (3, 55, 66, 80, 99); charts that compare places use the nine sectors, each joining its predecessor and its open station into one series.
 
 | Family | Main finding |
 |---|---|
@@ -161,14 +161,14 @@ Each chart was chosen with ***The Graphic Continuum*** (Schwabish & Ribecca), wh
 | Time — season | NO₂ peaks in winter, O₃ in spring–summer, PM2.5 in winter and early summer. |
 | Time — week | NO₂ is ≈ 40% lower on Sundays than mid-week: a traffic signature. |
 | Time — calendar | Exceedances shifted from winter (NO₂) to summer (wildfire smoke) from 2023. |
-| Comparing categories | Central stations and the airport exceed a guideline on ≈ 1 day in 4–5; the west end on ≈ 1 in 8. The predecessor Maisonneuve (61) on 62%. |
+| Comparing categories | Central sectors and Autoroute 13 exceed a guideline on ≈ 1 day in 4–5; the west end on ≈ 1 in 8. Saint-Dominique reaches 34% because of its predecessor years (station 61). |
 | Part-to-whole | *Mauvais* days come from NO₂ in winter and from PM2.5 in summer, never from O₃. |
 | Relationship | Pollutant relationships change sign between winter and summer. |
-| Geospatial | Air quality is worst near traffic (centre, east and the airport) and best at the west end and north. |
+| Geospatial | Air quality is worst near traffic (centre, east and Autoroute 13) and best at the west end and north. |
 
-![Exceedance rate by station](RSQA%20-%20Multi-Polluants%20(en%20continu)/figures/12_geospatial_station_map.png)
+![Exceedance rate by sector](RSQA%20-%20Multi-Polluants%20(en%20continu)/figures/12_geospatial_station_map.png)
 
-*Share of station-days above at least one WHO guideline, by station.*
+*Share of days above at least one WHO guideline, by sector.*
 
 ![Share of days above a WHO guideline by year and month](RSQA%20-%20Multi-Polluants%20(en%20continu)/figures/06_time_calendar_heatmap.png)
 
