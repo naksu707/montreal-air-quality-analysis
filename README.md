@@ -63,6 +63,7 @@ This project builds a **clean daily air-quality dataset** from the city's monito
 
 - **RSQA – Indice de la qualité de l'air (historique):** it is computed from the same measurements, so using it as an input or target would cause **data leakage**. It may be used later only as an external check.
 - **PM10, CO, SO₂, H₂S, BTEX, black carbon and ultrafine particles:** too many gaps or too short a series across the open stations (PM10 is about 90% missing).
+- **Atmospheric data 2021–2025:** CHIRPS/CHIRTS will not publish 2021–2025 until 2027, after this research ends, so the join with air quality and the model cover **2013–2020**.
 
 ---
 
@@ -189,7 +190,7 @@ Daily files for each of the 9 sectors (`at_data_<station>.csv`, 2,922 days from 
 - **Wind is a range** (daily max − min), not mean wind speed.
 - **Shorter period:** atmospheric data ends in 2020, while air quality runs to 2025.
 
-**2021–2025 and validation:** CHIRPS/CHIRTS data for 2021–2025 will not be published until 2027, after this research ends. The measured data for 2021–2025 requested through NGCI (**Hydro-Québec**, and a database generated from a calibrated model) will therefore be used as a **validation set**, assessed before it is integrated.
+**2021–2025:** CHIRPS/CHIRTS data for 2021–2025 will not be published until 2027, after this research ends, so they are not used (see *Deliberately excluded*). The join and the model use 2013–2020; the 2021–2025 air-quality data remain part of the exploratory analysis.
 
 ---
 
@@ -249,7 +250,6 @@ The methodological framework draws on the documents in [`docs/`](docs/), includi
 - [x] Data review, cleaning and day classification
 - [x] Atmospheric data 2013–2020
 - [x] Exploratory visual analysis (*The Graphic Continuum*)
-- [ ] Atmospheric data 2021–2025 for validation (NGCI / Hydro-Québec)
 - [ ] Join air quality and atmospheric data
 - [ ] Prediction model and evaluation
 - [ ] Heatmap and predictions in CityLayers
