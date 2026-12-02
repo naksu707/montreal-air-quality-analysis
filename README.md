@@ -15,7 +15,7 @@
 </div>
 
 > [!NOTE]
-> **Status: in progress 🚧** · Air-quality data ✅ built and cleaned · Atmospheric data ✅ 2013–2020 received · Prediction model ⏳ next · CityLayers heatmap ⏳ planned
+> **Status: in progress 🚧** · Air-quality data ✅ built and cleaned · Exploratory analysis ✅ done · Atmospheric data ✅ 2013–2020 received · Prediction model ⏳ next · CityLayers heatmap ⏳ planned
 
 ---
 
@@ -33,9 +33,10 @@ This project builds a **clean daily air-quality dataset** from the city's monito
 |---|---|---|---|
 | 1 | **Build** the daily dataset from 13 yearly hourly files | `rsqa_daily_air_quality.csv` | ✅ Done |
 | 2 | **Review and clean** the daily data | `rsqa_daily_clean.csv` + quality log | ✅ Done |
-| 3 | **Join** air quality with atmospheric variables | Model-ready dataset | ⏳ Next |
-| 4 | **Model**: classify days as Bon / Acceptable / Mauvais | Trained model + evaluation | ⏳ Planned |
-| 5 | **Visualize**: predictions and heatmap in CityLayers | Map layers | ⏳ Planned |
+| 3 | **Explore** the daily data visually (*The Graphic Continuum*) | 12 figures + findings | ✅ Done |
+| 4 | **Join** air quality with atmospheric variables | Model-ready dataset | ⏳ Next |
+| 5 | **Model**: classify days as Bon / Acceptable / Mauvais | Trained model + evaluation | ⏳ Planned |
+| 6 | **Visualize**: predictions and heatmap in CityLayers | Map layers | ⏳ Planned |
 
 ---
 
@@ -139,6 +140,34 @@ Each station-day is classified against the **WHO 2021 Air Quality Guidelines**:
 
 ---
 
+## 🔎 Exploratory analysis
+
+Notebook: **[`03_exploratory_analysis.ipynb`](RSQA%20-%20Multi-Polluants%20(en%20continu)/03_exploratory_analysis.ipynb)** · figures in [`figures/`](RSQA%20-%20Multi-Polluants%20(en%20continu)/figures/).
+
+Each chart was chosen with ***The Graphic Continuum*** (Schwabish & Ribecca), which groups charts by the question they answer: distribution, time, comparing categories, part-to-whole, relationship and geospatial. Charts that compare years use only the four stations that cover the whole period (3, 55, 80, 99).
+
+| Family | Main finding |
+|---|---|
+| Distribution | NO₂ exceeds its guideline most often (≈ 14% of days); NO₂ and PM2.5 are right-skewed, O₃ is symmetric. |
+| Time — trend | NO₂ −30% and PM2.5 −20% between 2013–2015 and 2023–2025; O₃ did not improve. |
+| Time — season | NO₂ peaks in winter, O₃ in spring–summer, PM2.5 in winter and early summer. |
+| Time — week | NO₂ is ≈ 40% lower on Sundays than mid-week: a traffic signature. |
+| Time — calendar | Exceedances shifted from winter (NO₂) to summer (wildfire smoke) from 2023. |
+| Comparing categories | Central stations exceed a guideline on ≈ 1 day in 4; the west end on ≈ 1 in 8. |
+| Part-to-whole | *Mauvais* days come from NO₂ in winter and from PM2.5 in summer, never from O₃. |
+| Relationship | Pollutant relationships change sign between winter and summer. |
+| Geospatial | Air quality worsens from the west and north of the island towards the centre and east. |
+
+![Exceedance rate by station](RSQA%20-%20Multi-Polluants%20(en%20continu)/figures/12_geospatial_station_map.png)
+
+*Share of station-days above at least one WHO guideline, by station.*
+
+![Share of days above a WHO guideline by year and month](RSQA%20-%20Multi-Polluants%20(en%20continu)/figures/06_time_calendar_heatmap.png)
+
+*Until 2022 exceedances were concentrated in winter; from 2023, summer wildfire smoke takes over.*
+
+---
+
 ## 🌦️ Atmospheric data
 
 Daily files for each station (`at_data_<station>.csv`, 2,922 days from 2013 to 2020) with:
@@ -151,15 +180,15 @@ Daily files for each station (`at_data_<station>.csv`, 2,922 days from 2013 to 2
 - **Wind is a range** (daily max − min), not mean wind speed.
 - **Shorter period:** atmospheric data ends in 2020, while air quality runs to 2025.
 
-**In progress:** two additional sources are being requested through NGCI: a database generated from a calibrated model, and **Hydro-Québec** measured data (2021–2025). Both will be assessed before being integrated.
+**2021–2025 and validation:** CHIRPS/CHIRTS data for 2021–2025 will not be published until 2027, after this research ends. The measured data for 2021–2025 requested through NGCI (**Hydro-Québec**, and a database generated from a calibrated model) will therefore be used as a **validation set**, assessed before it is integrated.
 
 ---
 
 ## 🧠 Modelling plan
 
 - **Target:** `TIPO_DIA` (Bon / Acceptable / Mauvais) or `EXCEEDS_WHO`.
-- **Inputs:** atmospheric variables, calendar features and previous days' pollution. **Same-day pollutant values are not used as inputs**, since the target is computed from them.
-- **Validation:** time-based split (train on earlier years, test on later ones), not a random split.
+- **Inputs:** atmospheric variables, calendar features (season, day of the week), station and previous days' pollution, as suggested by the exploratory analysis. **Same-day pollutant values are not used as inputs**, since the target is computed from them.
+- **Validation:** time-based split: train on 2013–2020 and validate on 2021–2025 with the NGCI / Hydro-Québec data, not a random split.
 - **Metrics:** F1-macro and PR-AUC instead of accuracy, because *Mauvais* days are only 1.3% of the data.
 
 ---
@@ -172,6 +201,8 @@ montreal-air-quality-analysis/
 │   ├── dataset 2013 - 2025/              # 13 yearly hourly files (raw)
 │   ├── 01_build_daily_dataset.py         # Step 1: hourly → daily
 │   ├── 02_data_review_cleaning.ipynb     # Step 2: review and cleaning
+│   ├── 03_exploratory_analysis.ipynb     # Step 3: exploratory visual analysis
+│   ├── figures/                          # Charts from step 3
 │   ├── data_preparation.md               # Decisions and column dictionary
 │   ├── rsqa_daily_air_quality.csv        # Daily dataset (before cleaning)
 │   ├── rsqa_daily_clean.csv              # Clean daily dataset ← use this one
@@ -195,7 +226,7 @@ cd "RSQA - Multi-Polluants (en continu)"
 python 01_build_daily_dataset.py
 ```
 
-Then open `02_data_review_cleaning.ipynb` and run all cells. Requires Python 3 with pandas, NumPy and Jupyter.
+Then open `02_data_review_cleaning.ipynb` and `03_exploratory_analysis.ipynb` and run all cells. Requires Python 3 with pandas, NumPy, Matplotlib and Jupyter.
 
 ---
 
@@ -204,6 +235,7 @@ Then open `02_data_review_cleaning.ipynb` and run all cells. Requires Python 3 w
 The methodological framework draws on the documents in [`docs/`](docs/), including:
 
 - **WHO (2021).** *WHO global air quality guidelines.* Basis for the day classification.
+- **Schwabish, J. & Ribecca, S. (2014).** *The Graphic Continuum.* PolicyViz. Basis for the chart selection.
 - **Direction régionale de santé publique de Montréal (2023).** Air quality in Montréal report.
 - **Rowland et al. (2024).** Atmospheric variables and their relationship with air pollutants: temperature, wind, rainfall, temporal patterns and thermal inversions.
 - Spanish-language studies and monitoring protocols on atmospheric variables and pollutant behaviour.
@@ -216,7 +248,8 @@ The methodological framework draws on the documents in [`docs/`](docs/), includi
 - [x] Daily air-quality dataset 2013–2025
 - [x] Data review, cleaning and day classification
 - [x] Atmospheric data 2013–2020
-- [ ] Atmospheric data 2021–2025 (NGCI / Hydro-Québec)
+- [x] Exploratory visual analysis (*The Graphic Continuum*)
+- [ ] Atmospheric data 2021–2025 for validation (NGCI / Hydro-Québec)
 - [ ] Join air quality and atmospheric data
 - [ ] Prediction model and evaluation
 - [ ] Heatmap and predictions in CityLayers
