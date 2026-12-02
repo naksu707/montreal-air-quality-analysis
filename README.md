@@ -15,7 +15,7 @@
 </div>
 
 > [!NOTE]
-> **Status: in progress 🚧** · Air-quality data ✅ built and cleaned · Exploratory analysis ✅ done · Atmospheric data ✅ 2013–2020 received · Prediction model ⏳ next · CityLayers heatmap ⏳ planned
+> **Status: in progress 🚧** · Air-quality data ✅ built and cleaned · Exploratory analysis ✅ done · Atmospheric data ✅ 2013–2020 received and joined · Prediction model ⏳ next · CityLayers heatmap ⏳ planned
 
 ---
 
@@ -34,8 +34,8 @@ This project builds a **clean daily air-quality dataset** from the city's monito
 | 1 | **Build** the daily dataset from 13 yearly hourly files | `rsqa_daily_air_quality.csv` | ✅ Done |
 | 2 | **Review and clean** the daily data | `rsqa_daily_clean.csv` + quality log | ✅ Done |
 | 3 | **Explore** the daily data visually (*The Graphic Continuum*) | 12 figures + findings | ✅ Done |
-| 4 | **Join** air quality with atmospheric variables | Model-ready dataset | ⏳ Next |
-| 5 | **Model**: classify days as Bon / Acceptable / Mauvais | Trained model + evaluation | ⏳ Planned |
+| 4 | **Join** air quality with atmospheric variables (2013–2020) and explore their relationship | `air_quality_atmospheric_daily.csv` + 8 figures | ✅ Done |
+| 5 | **Model**: classify days as Bon / Acceptable / Mauvais | Trained model + evaluation | ⏳ Next |
 | 6 | **Visualize**: predictions and heatmap in CityLayers | Map layers | ⏳ Planned |
 
 ---
@@ -182,7 +182,7 @@ Daily files for each of the 9 sectors (`at_data_<station>.csv`, 2,922 days from 
 
 `TMAX`, `TMIN`, `PREC`, solar radiation (`ALLSKY_SFC_SW_DWN`), UV (`ALLSKY_SFC_UVA`, `ALLSKY_SFC_UVB`, `ALLSKY_SFC_UV_INDEX`), relative humidity (`RH2M`), surface pressure (`PS`), wind speed range (`WS2M_RANGE`, `WS10M_RANGE`) and wind direction (`WD2M`, `WD10M`).
 
-**Joining with air quality:** by `DATE` and `SECTOR_STATION`. Each sector file also goes with its predecessor rows, and the Autoroute 13 file (`at_data_autoroute13.csv`) goes with the rows of station 66, 2.1 km away.
+**Joining with air quality:** by `DATE` and `SECTOR_STATION`. Each sector file also goes with its predecessor rows, and the Autoroute 13 file (`at_data_autoroute13.csv`) goes with the rows of station 66, 2.1 km away. The joined dataset and its exploratory analysis are in [`Joined data (air quality + atmospheric)/`](Joined%20data%20(air%20quality%20%2B%20atmospheric)/README.md): **24,286 sector-days** from 2013 to 2020. Main findings: O₃ follows sun and heat, NO₂ follows cold, humid and calm days, and the share of *Bon* days has a U shape with temperature.
 
 **Known limitations**
 - **Coarse resolution:** all stations fall in one NASA POWER grid cell, so those variables are identical for every station. Only temperature and precipitation differ.
@@ -213,6 +213,13 @@ montreal-air-quality-analysis/
 ├── Atmospheric data (CHIRPS-CHIRTS, NASA POWER)/
 │   ├── dataset 2013 - 2020/              # One file per station
 │   └── README.md                         # Variables and limitations
+├── Joined data (air quality + atmospheric)/
+│   ├── 01_join_air_quality_atmospheric.py   # Step 4: join by sector and day (2013–2020)
+│   ├── 02_exploratory_analysis.ipynb        # Step 4: weather vs pollutants
+│   ├── figures/                             # Charts from step 4
+│   ├── air_quality_atmospheric_daily.csv    # Joined dataset ← input for the model
+│   ├── join_report.csv                      # Rows per sector and station
+│   └── README.md                            # Join decisions, dictionary and findings
 ├── docs/                                 # Reference papers and reports
 ├── img/                                  # Maps used in this README
 └── maps/                                 # Maps in PDF
@@ -227,7 +234,14 @@ cd "RSQA - Multi-Polluants (en continu)"
 python 01_build_daily_dataset.py
 ```
 
-Then open `02_data_review_cleaning.ipynb` and `03_exploratory_analysis.ipynb` and run all cells. Requires Python 3 with pandas, NumPy, Matplotlib and Jupyter.
+Then open `02_data_review_cleaning.ipynb` and `03_exploratory_analysis.ipynb` and run all cells. To join the atmospheric data:
+
+```bash
+cd "Joined data (air quality + atmospheric)"
+python 01_join_air_quality_atmospheric.py
+```
+
+and run `02_exploratory_analysis.ipynb` in that folder. Requires Python 3 with pandas, NumPy, Matplotlib and Jupyter.
 
 ---
 
@@ -250,7 +264,7 @@ The methodological framework draws on the documents in [`docs/`](docs/), includi
 - [x] Data review, cleaning and day classification
 - [x] Atmospheric data 2013–2020
 - [x] Exploratory visual analysis (*The Graphic Continuum*)
-- [ ] Join air quality and atmospheric data
+- [x] Join air quality and atmospheric data (2013–2020) and exploratory analysis
 - [ ] Prediction model and evaluation
 - [ ] Heatmap and predictions in CityLayers
 - [ ] Comparison with Cali, Colombia

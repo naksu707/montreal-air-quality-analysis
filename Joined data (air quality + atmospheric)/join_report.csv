@@ -1,0 +1,13 @@
+SECTOR_STATION,SECTOR_NAME,ATMOSPHERIC_FILE,NUMERO_STATION,DATA_SOURCE,rows,first_date,last_date,atmospheric_days
+3,Saint-Jean-Baptiste,at_data_saint_jean.csv,3,open station,2908,2013-01-01,2020-12-31,2922
+6,Anjou,at_data_anjou.csv,6,open station,353,2020-01-01,2020-12-31,2922
+6,Anjou,at_data_anjou.csv,7,predecessor,2184,2013-01-01,2018-12-31,2922
+17,Caserne 17,at_data_caserne.csv,17,open station,2546,2014-01-01,2020-12-31,2922
+17,Caserne 17,at_data_caserne.csv,29,predecessor,95,2013-01-01,2013-04-05,2922
+31,Saint-Dominique,at_data_saint_dominique.csv,31,open station,1793,2016-01-29,2020-12-31,2922
+31,Saint-Dominique,at_data_saint_dominique.csv,61,predecessor,1095,2013-01-01,2015-12-31,2922
+33,Autoroute 13,at_data_autoroute13.csv,66,substitute,2875,2013-01-01,2020-12-31,2922
+55,Rivière-des-Prairies,at_data_riviere.csv,55,open station,2898,2013-01-01,2020-12-31,2922
+80,Saint-Joseph,at_data_saint_joseph.csv,80,open station,2880,2013-01-01,2020-12-31,2922
+99,Sainte-Anne-de-Bellevue,at_data_sainte_anne.csv,99,open station,2841,2013-01-01,2020-12-31,2922
+103,York/Roberval,at_data_sainte_york.csv,103,open station,1818,2016-01-01,2020-12-31,2922
