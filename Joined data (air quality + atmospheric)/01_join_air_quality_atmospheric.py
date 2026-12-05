@@ -23,6 +23,20 @@ Main decisions (see README.md in this folder):
     so no row is lost silently.
   * The atmospheric values are not modified. They are read as published and checked (valid dates,
     no duplicated days, no missing values, TMAX >= TMIN).
+  * Derived variables (added after the 13 original ones, computed on the complete daily series of
+    each sector before the join, so no day is bridged across a gap):
+      - SEASON, DAY_OF_WEEK, IS_WEEKEND: season and traffic cycle
+        (Bose & Roy Chowdhury 2023; Shelton et al. 2022; Valencia et al. 2020; Galán-Madruga et al. 2025).
+      - WD2M_SIN/COS, WD10M_SIN/COS: wind direction is circular (0° = 360°), so it is expressed as
+        sine and cosine (as wind components in Wang et al. 2023).
+      - PREC_3D, PREC_7D: precipitation accumulated over 3 and 7 days (today included). CHIRPS is
+        supported by rain gauges at monthly accumulation, not daily (Williams et al. 2024).
+      - PS_CHANGE_24H, TMAX_LAG1, RH2M_LAG1, WS10M_RANGE_LAG1: weather of the previous day; synoptic
+        conditions in the days before an episode matter (Seo et al. 2018, lag composites).
+      - IN_CHIRTS_DAILY_PERIOD: True up to 2016-12-31. The published CHIRTS-daily record covers
+        1983-2016 (Funk et al. 2019; Verdin et al. 2020; Williams et al. 2024), so TMAX/TMIN for
+        2017-2020 come from another version and can be checked separately.
+  * Not done here (model stage): standardisation, deseasonalisation and the train/test split.
 
 Usage:
     python3 01_join_air_quality_atmospheric.py
@@ -34,6 +48,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 # ---------------------------------------------------------------------------
@@ -60,6 +75,11 @@ ATMOSPHERIC_COLUMNS = [
     "ALLSKY_SFC_SW_DWN", "ALLSKY_SFC_UVA", "ALLSKY_SFC_UVB", "ALLSKY_SFC_UV_INDEX",  # NASA POWER
     "RH2M", "PS", "WS2M_RANGE", "WD2M", "WS10M_RANGE", "WD10M",
 ]
+
+SEASONS = {12: "Winter", 1: "Winter", 2: "Winter", 3: "Spring", 4: "Spring", 5: "Spring",
+           6: "Summer", 7: "Summer", 8: "Summer", 9: "Fall", 10: "Fall", 11: "Fall"}
+CHIRTS_DAILY_END = "2016-12-31"   # last day of the published CHIRTS-daily record
+LAG1_COLUMNS = ["TMAX", "RH2M", "WS10M_RANGE"]
 
 AIR_QUALITY_FILE = Path("RSQA - Multi-Polluants (en continu)") / "rsqa_daily_clean.csv"
 ATMOSPHERIC_DIR = Path("Atmospheric data (CHIRPS-CHIRTS, NASA POWER)") / "dataset 2013 - 2020"
@@ -114,6 +134,38 @@ def load_atmospheric(folder: Path) -> pd.DataFrame:
     return pd.concat(frames, ignore_index=True)
 
 
+def add_derived_variables(at: pd.DataFrame) -> pd.DataFrame:
+    """Adds the derived atmospheric variables, sector by sector, on the complete daily series."""
+    at = at.sort_values(["SECTOR_STATION", "DATE"]).copy()
+    by_sector = at.groupby("SECTOR_STATION")
+
+    # Wind direction (degrees, direction the wind comes from) as sine and cosine
+    for col in ("WD2M", "WD10M"):
+        radians = np.deg2rad(at[col])
+        at[f"{col}_SIN"] = np.sin(radians)
+        at[f"{col}_COS"] = np.cos(radians)
+
+    # Precipitation accumulated over several days (today included); NaN until the window is complete
+    for days in (3, 7):
+        at[f"PREC_{days}D"] = by_sector["PREC"].transform(lambda s, d=days: s.rolling(d, min_periods=d).sum())
+
+    # Previous day (the series are complete, so shift(1) is exactly the previous calendar day)
+    at["PS_CHANGE_24H"] = at["PS"] - by_sector["PS"].shift(1)
+    for col in LAG1_COLUMNS:
+        at[f"{col}_LAG1"] = by_sector[col].shift(1)
+
+    at["IN_CHIRTS_DAILY_PERIOD"] = at["DATE"] <= CHIRTS_DAILY_END
+    return at
+
+
+def add_calendar_variables(df: pd.DataFrame) -> pd.DataFrame:
+    """Season, day of the week (0 = Monday) and weekend flag."""
+    df["SEASON"] = df["DATE"].dt.month.map(SEASONS)
+    df["DAY_OF_WEEK"] = df["DATE"].dt.dayofweek
+    df["IS_WEEKEND"] = df["DAY_OF_WEEK"] >= 5
+    return df
+
+
 # ---------------------------------------------------------------------------
 # Main program
 # ---------------------------------------------------------------------------
@@ -133,7 +185,9 @@ def main() -> None:
     print(f"Air quality 2013-2020: {len(aq):,} rows | Atmospheric: {len(at):,} rows "
           f"({at['SECTOR_STATION'].nunique()} sectors x {at['DATE'].nunique():,} days)")
 
+    at = add_derived_variables(at)
     joined = aq.merge(at, on=["SECTOR_STATION", "DATE"], how="left", validate="one_to_one")
+    joined = add_calendar_variables(joined)
     unmatched = joined["ATMOSPHERIC_FILE"].isna()
     assert not unmatched.any(), f"{unmatched.sum()} air-quality rows without atmospheric data"
 
@@ -154,6 +208,9 @@ def main() -> None:
           f"{joined['DATE'].min():%Y-%m-%d} to {joined['DATE'].max():%Y-%m-%d}")
     print(report[["SECTOR_STATION", "SECTOR_NAME", "NUMERO_STATION", "DATA_SOURCE", "rows"]].to_string(index=False))
     print("\nTIPO_DIA:\n" + joined["TIPO_DIA"].value_counts().to_string())
+    late = (~joined["IN_CHIRTS_DAILY_PERIOD"]).sum()
+    print(f"\n[NOTE] {late:,} rows (2017-2020) have TMAX/TMIN after the published CHIRTS-daily record "
+          f"(ends {CHIRTS_DAILY_END}). Check which CHIRTS version was used for those years.")
     print(f"\nSaved: {output_dir / OUTPUT_NAME}\nReport: {output_dir / REPORT_NAME}")
 
 

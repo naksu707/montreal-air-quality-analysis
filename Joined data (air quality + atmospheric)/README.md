@@ -55,7 +55,25 @@ research ends, so the air-quality rows from 2021 onwards are not part of the joi
 
 The atmospheric values are **not modified**.
 
-**Result:** 24,286 sector-days, 9 sectors (12 stations), 2013-01-01 to 2020-12-31, 41 columns.
+**Derived variables.** After the checks, the script adds 14 variables computed from the atmospheric
+data and the date. They are computed on the complete daily series of each sector before the join, so a
+previous-day value is always the real previous calendar day, even when the air-quality station changes
+(for example, Anjou in 2019). Each one follows a decision reported in the literature:
+
+| Variables | Why | Source |
+|---|---|---|
+| `SEASON`, `DAY_OF_WEEK`, `IS_WEEKEND` | Pollutants and their relationship with the weather change with the season, and traffic follows a weekly cycle. | Bose & Roy Chowdhury (2023); Shelton et al. (2022); Valencia et al. (2020); Galán-Madruga et al. (2025) |
+| `WD2M_SIN`, `WD2M_COS`, `WD10M_SIN`, `WD10M_COS` | Wind direction is circular (0° and 360° are the same direction), so it is expressed as sine and cosine, as wind components are used in the literature. | Wang et al. (2023) |
+| `PREC_3D`, `PREC_7D` | CHIRPS is supported by rain gauges at monthly accumulation, not daily, so multi-day totals are more reliable than the daily value. | Williams et al. (2024) |
+| `PS_CHANGE_24H`, `TMAX_LAG1`, `RH2M_LAG1`, `WS10M_RANGE_LAG1` | The weather of the days before an episode (passing pressure systems, stagnant air) affects pollution. | Seo et al. (2018) |
+| `IN_CHIRTS_DAILY_PERIOD` | The published CHIRTS-daily record covers 1983–2016, so `TMAX` and `TMIN` for 2017–2020 come from another version; this flag lets them be checked separately. | Funk et al. (2019); Verdin et al. (2020); Williams et al. (2024) |
+
+Standardisation, deseasonalisation and the train/test split are **not** done here: they belong to the
+model stage. The relationships between weather and pollutants are non-linear and interact with each
+other (Hu et al., 2021; Weng et al., 2022), so the variables are kept in their original units for a
+model that can handle that.
+
+**Result:** 24,286 sector-days, 9 sectors (12 stations), 2013-01-01 to 2020-12-31, 55 columns.
 `join_report.csv` lists the rows per sector and station.
 
 ---
@@ -84,6 +102,26 @@ and flags). See the dictionary in
 | 40 | `WS10M_RANGE` | Wind speed range at 10 m (daily max − min) | m/s | NASA POWER |
 | 41 | `WD10M` | Wind direction at 10 m | degrees | NASA POWER |
 
+**Columns 42–55:** derived variables (section 1).
+
+| # | Column | Description | Unit |
+|---|---|---|---|
+| 42–43 | `WD2M_SIN`, `WD2M_COS` | Sine and cosine of the wind direction at 2 m | −1 to 1 |
+| 44–45 | `WD10M_SIN`, `WD10M_COS` | Sine and cosine of the wind direction at 10 m | −1 to 1 |
+| 46 | `PREC_3D` | Precipitation of the day and the 2 previous days | mm |
+| 47 | `PREC_7D` | Precipitation of the day and the 6 previous days | mm |
+| 48 | `PS_CHANGE_24H` | Surface pressure minus that of the previous day | kPa |
+| 49 | `TMAX_LAG1` | Maximum temperature of the previous day | °C |
+| 50 | `RH2M_LAG1` | Relative humidity of the previous day | % |
+| 51 | `WS10M_RANGE_LAG1` | Wind-speed range at 10 m of the previous day | m/s |
+| 52 | `IN_CHIRTS_DAILY_PERIOD` | `True` up to 2016-12-31 (published CHIRTS-daily record) | — |
+| 53 | `SEASON` | Winter (Dec–Feb), Spring, Summer, Fall | — |
+| 54 | `DAY_OF_WEEK` | Day of the week (0 = Monday, 6 = Sunday) | — |
+| 55 | `IS_WEEKEND` | `True` on Saturday and Sunday | — |
+
+`PREC_3D`, `PREC_7D` and the previous-day variables are empty in the first days of 2013, because the
+atmospheric files start on 1 January 2013.
+
 ---
 
 ## 3. Exploratory analysis: main findings
@@ -111,7 +149,9 @@ Notebook: [`02_exploratory_analysis.ipynb`](02_exploratory_analysis.ipynb). Char
 
 * **Spatial resolution.** Only `TMAX`, `TMIN` and `PREC` differ between sectors. All the stations fall in
   the same NASA POWER grid cell, so radiation, UV, humidity, pressure and wind are identical in every
-  sector. Differences between sectors must come from the sector itself (location, traffic).
+  sector. Differences between sectors must come from the sector itself (location, traffic). Using one
+meteorological source for a whole city has given satisfactory results in urban air-quality modelling
+(Valencia et al., 2020).
 * **Not measured on site.** CHIRPS/CHIRTS and NASA POWER are gridded estimates, not station measurements.
 * **Wind is a range** (daily maximum − minimum), not the mean wind speed.
 * **Few summer smoke days.** The large wildfire-smoke episodes (2023, 2025) are outside 2013–2020, so the
@@ -119,8 +159,32 @@ Notebook: [`02_exploratory_analysis.ipynb`](02_exploratory_analysis.ipynb). Char
 * **Predecessors weigh more in this period.** In 2013–2020, 86% of the Anjou sector comes from station 7
   and 38% of the Saint-Dominique sector from station 61, which reads much more NO₂ than station 31.
   Results for these sectors should be checked with and without `DATA_SOURCE == "predecessor"`.
+* **CHIRTS after 2016.** The published CHIRTS-daily record ends in 2016 (Verdin et al., 2020; Williams
+  et al., 2024), but the files include `TMAX` and `TMIN` up to 2020 (12,607 rows). The version used for
+  2017–2020 must be documented; until then, results can be checked with `IN_CHIRTS_DAILY_PERIOD`.
+* **Minimum temperature.** CHIRTS-daily `TMIN` follows the observed variation but can have a systematic
+  bias (Parsons et al., 2022).
+* **Daily precipitation.** CHIRPS is designed for monthly accumulation (Williams et al., 2024); daily
+  `PREC` should be read with care, and `PREC_3D` / `PREC_7D` are preferred.
 * **Day definition.** The RSQA day runs from 01:00 to 24:00 Eastern Standard Time. The atmospheric values
   are used as published for the same calendar date.
+
+---
+
+## 📚 References
+
+* Bose, A., & Roy Chowdhury, I. (2023). Investigating the association between air pollutants' concentration and meteorological parameters in a rapidly growing urban center of West Bengal, India: a statistical modeling-based approach. *Modeling Earth Systems and Environment, 9*(2), 2877–2892. https://doi.org/10.1007/s40808-022-01670-6
+* Funk, C., Peterson, P., Peterson, S., et al. (2019). A high-resolution 1983–2016 Tmax climate data record based on infrared temperatures and stations by the Climate Hazard Center. *Journal of Climate, 32*(17), 5639–5658.
+* Galán-Madruga, D., Broomandi, P., Satyanaga, A., et al. (2025). A methodological framework for estimating ambient PM2.5 particulate matter concentrations in the UK. *Journal of Environmental Sciences, 150*, 676–691. https://doi.org/10.1016/j.jes.2023.11.019
+* Hu, C., Kang, P., Jaffe, D. A., et al. (2021). Understanding the impact of meteorology on ozone in 334 cities of China. *Atmospheric Environment, 248*, 118221. https://doi.org/10.1016/j.atmosenv.2021.118221
+* Parsons, D., Stern, D., Ndanguza, D., & Sylla, M. B. (2022). Evaluation of satellite-based air temperature estimates at eight diverse sites in Africa. *Climate, 10*(7), 98. https://doi.org/10.3390/cli10070098
+* Seo, J., Park, D.-S. R., Kim, J. Y., et al. (2018). Effects of meteorology and emissions on urban air quality: a quantitative statistical approach to long-term records (1999–2016) in Seoul, South Korea. *Atmospheric Chemistry and Physics, 18*(21), 16121–16137. https://doi.org/10.5194/acp-18-16121-2018
+* Shelton, S., Liyanage, G., Jayasekara, S., et al. (2022). Seasonal variability of air pollutants and their relationships to meteorological parameters in an urban environment. *Advances in Meteorology, 2022*, 5628911. https://doi.org/10.1155/2022/5628911
+* Valencia, V. H., Hertel, O., Ketzel, M., & Levin, G. (2020). Modeling urban background air pollution in Quito, Ecuador. *Atmospheric Pollution Research, 11*(4), 646–666. https://doi.org/10.1016/j.apr.2019.12.014
+* Verdin, A., Funk, C., Peterson, P., et al. (2020). Development and validation of the CHIRTS-daily quasi-global high-resolution daily temperature data set. *Scientific Data, 7*, 303.
+* Wang, Z., Chen, P., Wang, R., An, Z., & Qiu, L. (2023). Estimation of PM2.5 concentrations with high spatiotemporal resolution in Beijing using the ERA5 dataset and machine learning models. *Advances in Space Research, 71*(8), 3150–3165. https://doi.org/10.1016/j.asr.2022.12.016
+* Weng, X., Forster, G. L., & Nowack, P. (2022). A machine learning approach to quantify meteorological drivers of ozone pollution in China from 2015 to 2019. *Atmospheric Chemistry and Physics, 22*(12), 8385–8402. https://doi.org/10.5194/acp-22-8385-2022
+* Williams, E., Funk, C., Peterson, P., & Tuholske, C. (2024). High resolution climate change observations and projections for the evaluation of heat-related extremes. *Scientific Data, 11*, 261.
 
 ---
 
