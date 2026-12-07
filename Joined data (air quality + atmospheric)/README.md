@@ -8,6 +8,7 @@ for the prediction model.
 |---|---|---|
 | 1. Join air quality and atmospheric data | `01_join_air_quality_atmospheric.py` | `air_quality_atmospheric_daily.csv`, `join_report.csv` |
 | 2. Exploratory analysis | `02_exploratory_analysis.ipynb` | 8 figures in `figures/` + findings |
+| 3. Classification models | `03_classification_models.ipynb` | Model comparison, variable importance (figures 09–13) |
 
 ```
 RSQA - Multi-Polluants (en continu)/rsqa_daily_clean.csv                 air quality, 2013–2025
@@ -18,6 +19,9 @@ air_quality_atmospheric_daily.csv                                        24,286 
                 │
                 ▼  02_exploratory_analysis.ipynb
 figures/ + findings
+                │
+                ▼  03_classification_models.ipynb
+model comparison + which weather variables explain polluted days
 ```
 
 ---
@@ -145,7 +149,34 @@ Notebook: [`02_exploratory_analysis.ipynb`](02_exploratory_analysis.ipynb). Char
 
 ---
 
-## 4. Limitations
+## 4. Classification models: main results
+
+Notebook: [`03_classification_models.ipynb`](03_classification_models.ipynb). The models receive only
+weather, calendar and sector (no pollutant values, which would be leakage) and answer two questions:
+**A.** Bon / Acceptable / Mauvais (`TIPO_DIA`) and **B.** exceeds at least one WHO guideline (`EXCEEDS_WHO`).
+They are trained on 2013–2018 (settings chosen on 2018) and tested once on **2019–2020**, with class weights
+for the rare classes and scored with balanced accuracy and macro F1.
+
+| Model | Question A · macro F1 | Question B · macro F1 |
+|---|---|---|
+| Logistic regression (baseline) | 0.46 | 0.67 |
+| **Random forest** | **0.57** | **0.74** |
+| Gradient boosting (histogram-based) | 0.54 | 0.74 |
+| Dummy (always the most frequent class) | 0.30 | 0.45 |
+
+* **Random forest** has the best macro F1 in both questions. In question A it finds 63% of the Mauvais
+  days; gradient boosting finds only 17%.
+* **Temperature** is the most important group of variables in both questions, followed by **wind**
+  (speed range and direction) and **humidity**. Rain and sunlight add little.
+* Polluted days are mainly **cold, humid and calm**, with falling or steady pressure.
+
+![Variable importance](figures/12_permutation_importance.png)
+
+SHAP values are computed in the last cell when the `shap` package is installed (`pip install shap`).
+
+---
+
+## 5. Limitations
 
 * **Spatial resolution.** Only `TMAX`, `TMIN` and `PREC` differ between sectors. All the stations fall in
   the same NASA POWER grid cell, so radiation, UV, humidity, pressure and wind are identical in every
@@ -174,17 +205,26 @@ meteorological source for a whole city has given satisfactory results in urban a
 ## 📚 References
 
 * Bose, A., & Roy Chowdhury, I. (2023). Investigating the association between air pollutants' concentration and meteorological parameters in a rapidly growing urban center of West Bengal, India: a statistical modeling-based approach. *Modeling Earth Systems and Environment, 9*(2), 2877–2892. https://doi.org/10.1007/s40808-022-01670-6
+* Çelikten, H. (2026). Evaluating machine learning (RF, XGBoost) and statistical model (MLR) for PM10 and air quality prediction: A case from Kars, Türkiye. *Atmospheric Pollution Research, 17*, 102975.
 * Funk, C., Peterson, P., Peterson, S., et al. (2019). A high-resolution 1983–2016 Tmax climate data record based on infrared temperatures and stations by the Climate Hazard Center. *Journal of Climate, 32*(17), 5639–5658.
 * Galán-Madruga, D., Broomandi, P., Satyanaga, A., et al. (2025). A methodological framework for estimating ambient PM2.5 particulate matter concentrations in the UK. *Journal of Environmental Sciences, 150*, 676–691. https://doi.org/10.1016/j.jes.2023.11.019
+* Gorzelnik, T., Bogacki, M., & Oleniacz, R. (2024). Identification of factors influencing episodes of high PM10 concentrations in the air in Krakow (Poland) using random forest method. *Sustainability, 16*(20), 9015.
 * Hu, C., Kang, P., Jaffe, D. A., et al. (2021). Understanding the impact of meteorology on ozone in 334 cities of China. *Atmospheric Environment, 248*, 118221. https://doi.org/10.1016/j.atmosenv.2021.118221
+* Li, T., et al. (2023). Contributions of various driving factors to air pollution events: Interpretability analysis from machine learning perspective. *Environment International, 173*, 107861.
+* Liu, Q., Cui, B., & Liu, Z. (2024). Air quality class prediction using machine learning methods based on monitoring data and secondary modeling. *Atmosphere, 15*(5), 553.
 * Parsons, D., Stern, D., Ndanguza, D., & Sylla, M. B. (2022). Evaluation of satellite-based air temperature estimates at eight diverse sites in Africa. *Climate, 10*(7), 98. https://doi.org/10.3390/cli10070098
+* Ravindiran, G., et al. (2026). A cluster-aware synthetic resampling and machine learning framework for multi-class Air Quality Index classification. *Environmental Monitoring and Assessment, 198*, 270.
+* Schiller, J., Stiller, S., & Ryo, M. (2025). Artificial intelligence in environmental and Earth system sciences: explainability and trustworthiness. *Artificial Intelligence Review, 58*, 316.
+* Sekula, P., et al. (2022). Random forests assessment of the role of atmospheric circulation in PM10 in an urban area with complex topography. *Sustainability, 14*(6), 3388.
 * Seo, J., Park, D.-S. R., Kim, J. Y., et al. (2018). Effects of meteorology and emissions on urban air quality: a quantitative statistical approach to long-term records (1999–2016) in Seoul, South Korea. *Atmospheric Chemistry and Physics, 18*(21), 16121–16137. https://doi.org/10.5194/acp-18-16121-2018
 * Shelton, S., Liyanage, G., Jayasekara, S., et al. (2022). Seasonal variability of air pollutants and their relationships to meteorological parameters in an urban environment. *Advances in Meteorology, 2022*, 5628911. https://doi.org/10.1155/2022/5628911
 * Valencia, V. H., Hertel, O., Ketzel, M., & Levin, G. (2020). Modeling urban background air pollution in Quito, Ecuador. *Atmospheric Pollution Research, 11*(4), 646–666. https://doi.org/10.1016/j.apr.2019.12.014
 * Verdin, A., Funk, C., Peterson, P., et al. (2020). Development and validation of the CHIRTS-daily quasi-global high-resolution daily temperature data set. *Scientific Data, 7*, 303.
 * Wang, Z., Chen, P., Wang, R., An, Z., & Qiu, L. (2023). Estimation of PM2.5 concentrations with high spatiotemporal resolution in Beijing using the ERA5 dataset and machine learning models. *Advances in Space Research, 71*(8), 3150–3165. https://doi.org/10.1016/j.asr.2022.12.016
+* Wei, Q., et al. (2025). Simulation and prediction of PM2.5 concentrations and analysis of driving factors using interpretable tree-based models in Shanghai, China. *Environmental Research, 270*, 121003.
 * Weng, X., Forster, G. L., & Nowack, P. (2022). A machine learning approach to quantify meteorological drivers of ozone pollution in China from 2015 to 2019. *Atmospheric Chemistry and Physics, 22*(12), 8385–8402. https://doi.org/10.5194/acp-22-8385-2022
 * Williams, E., Funk, C., Peterson, P., & Tuholske, C. (2024). High resolution climate change observations and projections for the evaluation of heat-related extremes. *Scientific Data, 11*, 261.
+* Zhang, L., et al. (2024). Explainable ensemble machine learning revealing the effect of meteorology and sources on ozone formation in megacity Hangzhou, China. *Science of the Total Environment, 922*, 171295.
 
 ---
 
@@ -195,5 +235,5 @@ cd "Joined data (air quality + atmospheric)"
 python 01_join_air_quality_atmospheric.py
 ```
 
-Then open `02_exploratory_analysis.ipynb` and run all cells. Requires Python 3 with pandas, NumPy,
-Matplotlib and Jupyter.
+Then open `02_exploratory_analysis.ipynb` and `03_classification_models.ipynb` and run all cells. Requires
+Python 3 with pandas, NumPy, Matplotlib, scikit-learn and Jupyter (`shap` is optional).
