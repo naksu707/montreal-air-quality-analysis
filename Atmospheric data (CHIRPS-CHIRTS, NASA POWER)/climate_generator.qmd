@@ -1,0 +1,3380 @@
+GENERADOR DE SERIES DE TIEMPO CLIMA
+
+Ahora generaremos primero los datos de precipitación, para incorporarlos como variables exógenas a la hora de generar la temperatura. Primero, transformaremos los datos simulados de MCG para obtener las matrices que generarán la data sintética
+
+```{r}
+# Cargar librerías necesarias
+library(tidyverse)
+library(dplyr)
+library(lubridate)
+library(assertthat)
+library(RMAWGEN)
+
+select <- dplyr::select
+set.seed(12345)
+```
+
+modificar nuestros datos del mcg, estos estaban en una tabla larga, hay que modificarlo a tres dataframes que servirán como matrices para generar la data sintética
+
+```{r}
+datos <- read.csv("full_base_scenario.csv")
+
+# Función para crear dataframes por parámetro
+crear_df_param <- function(df, parametro) {
+  df %>%
+    filter(param == parametro) %>%
+    select(-param) %>%
+    pivot_wider(
+      names_from = Name,
+      values_from = valor,
+      values_fill = NA  # Llena con NA los valores faltantes
+    ) %>%
+    arrange(mes_num)  # Ordena por mes_num
+}
+
+# Crear los tres dataframes
+df_prec <- crear_df_param(datos, "prec")
+df_tmax <- crear_df_param(datos, "tmax")
+df_tmin <- crear_df_param(datos, "tmin")
+
+# Ver los resultados
+print("Dataframe de precipitación (prec):")
+print(df_prec)
+
+print("Dataframe de temperatura máxima (tmax):")
+print(df_tmax)
+
+print("Dataframe de temperatura mínima (tmin):")
+print(df_tmin)
+```
+
+Generación de matrices para modelar la precipitación, tmax y tmin
+
+```{r}
+#Clima mensual. Agregamos los datos del escenario base
+
+PREC_CLIMATE <- df_prec %>% 
+  column_to_rownames(var = "mes_num") %>% 
+  as.matrix()
+PREC_CLIMATE <- round(PREC_CLIMATE / c(31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31), 1)
+
+TX_CLIMATE <- df_tmax %>% 
+  column_to_rownames(var = "mes_num") %>% 
+  as.matrix()
+
+TN_CLIMATE <- df_tmin %>% 
+  column_to_rownames(var = "mes_num") %>% 
+  as.matrix()
+
+stations <- c("15010", "15014", "15089", "15126", "15201", "15203", "15367")
+
+cat("\nMatriz de precipitación:\n")
+print(PREC_CLIMATE)
+
+cat("\nMatriz de tmax:\n")
+print(TX_CLIMATE)
+
+cat("\nMatriz de tmin:\n")
+print(TN_CLIMATE)
+```
+
+Ingresar datos observados
+
+```{r}
+#Carga de datos
+
+obs_prec <- read.csv("obs_pre_imput.csv", check.names = FALSE) %>%
+  select(all_of(stations)) %>%
+  mutate(
+    # Crear secuencia de fechas
+    date = seq.Date(from = ymd("1970-01-01"), 
+                    to = ymd("2000-12-31"), 
+                    by = "day"),
+    # Extraer año, mes y día
+    year = year(date),
+    month = month(date),
+    day = day(date)
+  ) %>%
+  # Reordenar columnas para que las fechas estén al inicio
+  select( month, day, year, everything(), -date)
+
+obs_tmax <- read.csv("obs_tmax_imput.csv", check.names = F) %>% select(all_of(stations)) %>%
+  mutate(
+    # Crear secuencia de fechas
+    date = seq.Date(from = ymd("1970-01-01"), 
+                    to = ymd("2000-12-31"), 
+                    by = "day"),
+    # Extraer año, mes y día
+    year = year(date),
+    month = month(date),
+    day = day(date)
+  ) %>%
+  # Reordenar columnas para que las fechas estén al inicio
+  select( month, day, year, everything(), -date)
+
+obs_tmin <- read.csv("obs_tmin_imput.csv", check.names = F) %>% select(all_of(stations)) %>%
+  mutate(
+    # Crear secuencia de fechas
+    date = seq.Date(from = ymd("1970-01-01"), 
+                    to = ymd("2000-12-31"), 
+                    by = "day"),
+    # Extraer año, mes y día
+    year = year(date),
+    month = month(date),
+    day = day(date)
+  ) %>%
+  # Reordenar columnas para que las fechas estén al inicio
+  select(year, month, day, everything(), -date)
+
+cat("\nDatos observados prec:\n")
+head(obs_prec)
+print(length((obs_prec)))
+
+cat("\nDatos observados prec con NA:\n")
+print(length(is.na(obs_prec)))
+
+cat("\nDatos observados tmin:\n")
+head(obs_tmin)
+
+cat("\nDatos observados tmax:\n")
+head(obs_tmax)
+```
+
+Establecer parámetros de generación
+
+```{r}
+#Periodo de calibración
+year_max_cal <- 2000
+year_min_cal <- 1970
+origin <- paste(year_min_cal,1,1,sep="-")
+
+
+#Establecer el periodo
+period <- obs_prec$year>=year_min_cal & obs_prec$year<=year_max_cal
+
+#Number of GPCA iterations for variable and VAR residuals:
+n_GPCA_iter <- 5
+n_GPCA_iteration_residuals <- 5
+
+#orden de autoregresión
+p_prec <- 6
+
+#Por ahora, para generar la precipitación no consideraremos variables exógenas
+exogen <- NULL
+exogen_sim <- NULL
+```
+
+Generación de la precipitación
+
+Considerando un coeficiente de autorregresión de 6, una semana, como cuando imputamos con MICE, sin variables exógenas y gaussanizacion
+
+```{r}
+generacion_p <- ComprehensivePrecipitationGenerator(
+  station = stations, 
+  prec_all = obs_prec,
+  year_min = year_min_cal,
+  year_max = year_max_cal,
+  p = p_prec,
+  n_GPCA_iteration = n_GPCA_iter,
+  n_GPCA_iteration_residuals = n_GPCA_iteration_residuals,
+  exogen = exogen,
+  exogen_sim = exogen_sim,
+  sample = "monthly",
+  mean_climate_prec = PREC_CLIMATE,
+  no_spline = T
+)
+```
+
+Almacenamiento de data de precipitación
+
+```{r}
+prec_mes <- generacion_p$prec_mes
+prec_gen <- generacion_p$prec_gen
+
+
+
+results_prec <- list(prec_gen=prec_gen)
+
+save(results_prec,file="base_prec.rda")
+
+print(head(prec_gen))
+```
+
+
+Generación de datos de temperatura
+
+Tenemos que agregar la precipitación como variables exógenas de la precipitación. La variable prec_mes es la precipitación medida, mientras que prec_gen es la precipitación generada.
+
+```{r}
+exogen <- normalizeGaussian_severalstations(
+  x=prec_mes,
+  data = prec_mes,
+  sample= "monthly",
+  origin_x = origin, 
+  origin_data= origin,
+  step = 0)
+
+exogen_sim <-normalizeGaussian_severalstations(
+  x=prec_gen,
+  data=prec_gen,
+  sample="monthly",
+  origin_x=origin,
+  origin_data=origin,
+  step=0)
+
+generacion_temp <-ComprehensiveTemperatureGenerator (
+  station = stations,
+  Tx_all=obs_tmax,
+  Tn_all=obs_tmin,
+  year_min =year_min_cal,
+  year_max=year_max_cal,
+  p=p_prec,
+  n_GPCA_iteration=n_GPCA_iter,
+  n_GPCA_iteration_residuals=n_GPCA_iteration_residuals,
+  exogen = exogen,
+  exogen_sim=exogen_sim,
+  sample="monthly",
+  mean_climate_Tn=TN_CLIMATE,
+  mean_climate_Tx=TX_CLIMATE)
+```
+
+
+Guardado
+```{r}
+tmax_gen <- generacion_temp$output$Tx_gen
+tmin_gen <- generacion_temp$output$Tn_gen
+tmax_mes <- generacion_temp$input$Tx_mes
+tmin_mes <- generacion_temp$input$Tn_mes
+
+results_prec <- list(tmax_gen=tmax_gen,
+					 tmin_gen=tmin_gen)
+
+save(results_prec,file="base_temp.rda")
+
+print(head(tmax_gen))
+print(head(tmin_gen))
+```
+
+Generación de un máster
+
+```{r}
+master <- list(prec_gen = prec_gen,
+               tmax_gen = tmax_gen,
+               tmin_gen = tmin_gen)
+
+save(master, file="master_escenario_base.rda")
+```
+
+ESCENARIOS DE CAMBIO CLIMATICO
+
+Para cada escenario hay que borrar el environment, para no confundir las variables
+
+CNRM 245 2041
+
+Entrada base
+
+```{r}
+#establecer el seed
+set.seed(12345)
+select <- dplyr::select
+
+#
+datos <- read.csv("full_base_scenario.csv")
+
+stations <- c("15010", "15014", "15089", "15126", "15201", "15203", "15367")
+
+# Función para crear dataframes por parámetro
+crear_df_param <- function(df, parametro) {
+  df %>%
+    filter(param == parametro) %>%
+    select(-param) %>%
+    pivot_wider(
+      names_from = Name,
+      values_from = valor,
+      values_fill = NA  # Llena con NA los valores faltantes
+    ) %>%
+    arrange(mes_num)  # Ordena por mes_num
+}
+
+# Crear los tres dataframes
+df_prec <- crear_df_param(datos, "prec")
+df_tmax <- crear_df_param(datos, "tmax")
+df_tmin <- crear_df_param(datos, "tmin")
+
+#matrices base
+PREC_CLIMATE <- df_prec %>% 
+  column_to_rownames(var = "mes_num") %>% 
+  as.matrix()
+PREC_CLIMATE <- round(PREC_CLIMATE / c(31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31), 1)
+
+TX_CLIMATE <- df_tmax %>% 
+  column_to_rownames(var = "mes_num") %>% 
+  as.matrix()
+
+TN_CLIMATE <- df_tmin %>% 
+  column_to_rownames(var = "mes_num") %>% 
+  as.matrix()
+
+#datos base
+#Carga de datos
+
+obs_prec <- read.csv("obs_pre_imput.csv", check.names = FALSE) %>%
+  select(all_of(stations)) %>%
+  mutate(
+    # Crear secuencia de fechas
+    date = seq.Date(from = ymd("1970-01-01"), 
+                    to = ymd("2000-12-31"), 
+                    by = "day"),
+    # Extraer año, mes y día
+    year = year(date),
+    month = month(date),
+    day = day(date)
+  ) %>%
+  # Reordenar columnas para que las fechas estén al inicio
+  select( month, day, year, everything(), -date)
+
+obs_tmax <- read.csv("obs_tmax_imput.csv", check.names = F) %>% select(all_of(stations)) %>%
+  mutate(
+    # Crear secuencia de fechas
+    date = seq.Date(from = ymd("1970-01-01"), 
+                    to = ymd("2000-12-31"), 
+                    by = "day"),
+    # Extraer año, mes y día
+    year = year(date),
+    month = month(date),
+    day = day(date)
+  ) %>%
+  # Reordenar columnas para que las fechas estén al inicio
+  select( month, day, year, everything(), -date)
+
+obs_tmin <- read.csv("obs_tmin_imput.csv", check.names = F) %>% select(all_of(stations)) %>%
+  mutate(
+    # Crear secuencia de fechas
+    date = seq.Date(from = ymd("1970-01-01"), 
+                    to = ymd("2000-12-31"), 
+                    by = "day"),
+    # Extraer año, mes y día
+    year = year(date),
+    month = month(date),
+    day = day(date)
+  ) %>%
+  # Reordenar columnas para que las fechas estén al inicio
+  select(year, month, day, everything(), -date)
+
+#Por ahora, para generar la precipitación no consideraremos variables exógenas
+
+
+#Periodo de calibración
+year_max <- 2000
+year_min <- 1970
+origin <- paste(year_min,1,1,sep="-")
+
+#Periodo de simulación
+year_max_sim <- 2060
+year_min_sim <- 2041
+
+#Establecer el periodo calibración
+period <- obs_prec$year>=year_min & obs_prec$year<=year_max
+
+n_GPCA_iter <- 5
+n_GPCA_iteration_residuals <- 5
+
+#orden de autoregresión
+p_prec <- 6
+
+exogen <- NULL
+exogen_sim <- NULL
+
+#Impresion de matrices
+cat("\nMatriz de precipitación:\n")
+print(PREC_CLIMATE)
+
+cat("\nMatriz de tmax:\n")
+print(TX_CLIMATE)
+
+cat("\nMatriz de tmin:\n")
+print(TN_CLIMATE)
+```
+
+LEER ARCHIVOS CAMBIO CLIMATICO Y GENERAR MATRICES
+
+```{r}
+df_prec_sim <- read.csv("prec_cnrm_245_41.csv", check.names =  F)
+
+df_tmax_sim <- read.csv("tmax_cnrm_245_41.csv", check.names = F)
+
+df_tmin_sim <- read.csv("tmin_cnrm_245_41.csv", check.names = F)
+
+PREC_CLIMATE_SIM <- df_prec_sim %>% 
+  column_to_rownames(var = "mes_num") %>%
+  as.matrix()
+
+PREC_CLIMATE_SIM <- round(PREC_CLIMATE_SIM / c(31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31), 1)
+
+TX_CLIMATE_SIM <- df_tmax_sim %>% 
+  column_to_rownames(var = "mes_num") %>% 
+  as.matrix()
+
+TN_CLIMATE_SIM <- df_tmin_sim %>% 
+  column_to_rownames(var = "mes_num") %>% 
+  as.matrix()
+
+
+
+cat("\nMatriz de precipitación:\n")
+print(PREC_CLIMATE_SIM)
+
+cat("\nMatriz de tmax:\n")
+print(TX_CLIMATE_SIM)
+
+cat("\nMatriz de tmin:\n")
+print(TN_CLIMATE_SIM)
+```
+
+GENERACION Y ALMACENAMIENTO DE PRECIPITACION
+
+```{r}
+generacion_p <- ComprehensivePrecipitationGenerator(
+  station = stations, 
+  prec_all = obs_prec,
+  year_min = year_min,
+  year_max = year_max,
+  year_max_sim = year_max_sim,
+  year_min_sim = year_min_sim,
+  p = p_prec,
+  n_GPCA_iteration = n_GPCA_iter,
+  n_GPCA_iteration_residuals = n_GPCA_iteration_residuals,
+  exogen = exogen,
+  exogen_sim = exogen_sim,
+  sample = "monthly",
+  mean_climate_prec = PREC_CLIMATE,
+  mean_climate_prec_sim = PREC_CLIMATE_SIM,
+  no_spline = T
+)
+
+prec_mes <- generacion_p$prec_mes
+prec_gen <- generacion_p$prec_gen
+
+results_prec <- list(prec_gen=prec_gen)
+
+
+save(results_prec,file="prec_CNRM_245_2041.rda")
+
+print(head(prec_gen))
+```
+
+GENERACION DE TEMPERATURA
+
+```{r}
+exogen <- normalizeGaussian_severalstations(
+  x=prec_mes,
+  data = prec_mes,
+  sample= "monthly",
+  origin_x = origin, 
+  origin_data= origin,
+  step = 0)
+
+exogen_sim <-normalizeGaussian_severalstations(
+  x=prec_gen,
+  data=prec_gen,
+  sample="monthly",
+  origin_x=origin,
+  origin_data=origin,
+  step=0)
+
+generacion_temp <-ComprehensiveTemperatureGenerator (
+  station = stations,
+  Tx_all=obs_tmax,
+  Tn_all=obs_tmin,
+  year_min =year_min,
+  year_max=year_max,
+  year_max_sim = year_max_sim,
+  year_min_sim = year_min_sim,
+  p=p_prec,
+  n_GPCA_iteration=n_GPCA_iter,
+  n_GPCA_iteration_residuals=n_GPCA_iteration_residuals,
+  exogen = exogen,
+  exogen_sim=exogen_sim,
+  sample="monthly",
+  mean_climate_Tn=TN_CLIMATE,
+  mean_climate_Tx=TX_CLIMATE,
+  mean_climate_Tn_sim = TN_CLIMATE_SIM,
+  mean_climate_Tx_sim = TX_CLIMATE_SIM)
+
+
+tmax_gen <- generacion_temp$output$Tx_gen
+
+tmin_gen <- generacion_temp$output$Tn_gen
+
+results_temp <- list(tmax_gen=tmax_gen,
+					 tmin_gen=tmin_gen)
+
+save(results_temp,file="temp_CNRM_245_2041.rda")
+
+print(head(tmax_gen))
+print(head(tmin_gen))
+```
+
+
+GENERACION DEL MASTER
+
+```{r}
+master <- list(prec_gen = prec_gen,
+               tmax_gen = tmax_gen,
+               tmin_gen = tmin_gen)
+
+save(master, file="master_cnrm_245_41.rda")
+```
+
+
+ESCENARIO 2. CNRM 245 61
+
+Entrada base
+
+```{r}
+#establecer el seed
+set.seed(12345)
+select <- dplyr::select
+
+#
+datos <- read.csv("full_base_scenario.csv")
+
+stations <- c("15010", "15014", "15089", "15126", "15201", "15203", "15367")
+
+# Función para crear dataframes por parámetro
+crear_df_param <- function(df, parametro) {
+  df %>%
+    filter(param == parametro) %>%
+    select(-param) %>%
+    pivot_wider(
+      names_from = Name,
+      values_from = valor,
+      values_fill = NA  # Llena con NA los valores faltantes
+    ) %>%
+    arrange(mes_num)  # Ordena por mes_num
+}
+
+# Crear los tres dataframes
+df_prec <- crear_df_param(datos, "prec")
+df_tmax <- crear_df_param(datos, "tmax")
+df_tmin <- crear_df_param(datos, "tmin")
+
+#matrices base
+PREC_CLIMATE <- df_prec %>% 
+  column_to_rownames(var = "mes_num") %>% 
+  as.matrix()
+PREC_CLIMATE <- round(PREC_CLIMATE / c(31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31), 1)
+
+TX_CLIMATE <- df_tmax %>% 
+  column_to_rownames(var = "mes_num") %>% 
+  as.matrix()
+
+TN_CLIMATE <- df_tmin %>% 
+  column_to_rownames(var = "mes_num") %>% 
+  as.matrix()
+
+#datos base
+#Carga de datos
+
+obs_prec <- read.csv("obs_pre_imput.csv", check.names = FALSE) %>%
+  select(all_of(stations)) %>%
+  mutate(
+    # Crear secuencia de fechas
+    date = seq.Date(from = ymd("1970-01-01"), 
+                    to = ymd("2000-12-31"), 
+                    by = "day"),
+    # Extraer año, mes y día
+    year = year(date),
+    month = month(date),
+    day = day(date)
+  ) %>%
+  # Reordenar columnas para que las fechas estén al inicio
+  select( month, day, year, everything(), -date)
+
+obs_tmax <- read.csv("obs_tmax_imput.csv", check.names = F) %>% select(all_of(stations)) %>%
+  mutate(
+    # Crear secuencia de fechas
+    date = seq.Date(from = ymd("1970-01-01"), 
+                    to = ymd("2000-12-31"), 
+                    by = "day"),
+    # Extraer año, mes y día
+    year = year(date),
+    month = month(date),
+    day = day(date)
+  ) %>%
+  # Reordenar columnas para que las fechas estén al inicio
+  select( month, day, year, everything(), -date)
+
+obs_tmin <- read.csv("obs_tmin_imput.csv", check.names = F) %>% select(all_of(stations)) %>%
+  mutate(
+    # Crear secuencia de fechas
+    date = seq.Date(from = ymd("1970-01-01"), 
+                    to = ymd("2000-12-31"), 
+                    by = "day"),
+    # Extraer año, mes y día
+    year = year(date),
+    month = month(date),
+    day = day(date)
+  ) %>%
+  # Reordenar columnas para que las fechas estén al inicio
+  select(year, month, day, everything(), -date)
+
+#Por ahora, para generar la precipitación no consideraremos variables exógenas
+
+
+#Periodo de calibración
+year_max <- 2000
+year_min <- 1970
+origin <- paste(year_min,1,1,sep="-")
+
+#Periodo de simulación
+year_max_sim <- 2060
+year_min_sim <- 2041
+
+#Establecer el periodo calibración
+period <- obs_prec$year>=year_min & obs_prec$year<=year_max
+
+n_GPCA_iter <- 5
+n_GPCA_iteration_residuals <- 5
+
+#orden de autoregresión
+p_prec <- 6
+
+exogen <- NULL
+exogen_sim <- NULL
+
+#Impresion de matrices
+cat("\nMatriz de precipitación:\n")
+print(PREC_CLIMATE)
+
+cat("\nMatriz de tmax:\n")
+print(TX_CLIMATE)
+
+cat("\nMatriz de tmin:\n")
+print(TN_CLIMATE)
+```
+
+LEER ARCHIVOS CAMBIO CLIMATICO Y GENERAR MATRICES
+
+```{r}
+df_prec_sim <- read.csv("prec_cnrm_245_61.csv", check.names =  F)
+
+df_tmax_sim <- read.csv("tmax_cnrm_245_61.csv", check.names = F)
+
+df_tmin_sim <- read.csv("tmin_cnrm_245_61.csv", check.names = F)
+
+PREC_CLIMATE_SIM <- df_prec_sim %>% 
+  column_to_rownames(var = "mes_num") %>%
+  as.matrix()
+
+PREC_CLIMATE_SIM <- round(PREC_CLIMATE_SIM / c(31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31), 1)
+
+TX_CLIMATE_SIM <- df_tmax_sim %>% 
+  column_to_rownames(var = "mes_num") %>% 
+  as.matrix()
+
+TN_CLIMATE_SIM <- df_tmin_sim %>% 
+  column_to_rownames(var = "mes_num") %>% 
+  as.matrix()
+
+
+
+cat("\nMatriz de precipitación:\n")
+print(PREC_CLIMATE_SIM)
+
+cat("\nMatriz de tmax:\n")
+print(TX_CLIMATE_SIM)
+
+cat("\nMatriz de tmin:\n")
+print(TN_CLIMATE_SIM)
+```
+
+GENERACION Y ALMACENAMIENTO DE PRECIPITACION
+
+```{r}
+generacion_p <- ComprehensivePrecipitationGenerator(
+  station = stations, 
+  prec_all = obs_prec,
+  year_min = year_min,
+  year_max = year_max,
+  year_max_sim = year_max_sim,
+  year_min_sim = year_min_sim,
+  p = p_prec,
+  n_GPCA_iteration = n_GPCA_iter,
+  n_GPCA_iteration_residuals = n_GPCA_iteration_residuals,
+  exogen = exogen,
+  exogen_sim = exogen_sim,
+  sample = "monthly",
+  mean_climate_prec = PREC_CLIMATE,
+  mean_climate_prec_sim = PREC_CLIMATE_SIM,
+  no_spline = T
+)
+
+prec_mes <- generacion_p$prec_mes
+prec_gen <- generacion_p$prec_gen
+
+results_prec <- list(prec_gen=prec_gen)
+
+
+save(results_prec,file="prec_CNRM_245_2061.rda")
+
+print(head(prec_gen))
+```
+
+GENERACION DE TEMPERATURA
+
+```{r}
+exogen <- normalizeGaussian_severalstations(
+  x=prec_mes,
+  data = prec_mes,
+  sample= "monthly",
+  origin_x = origin, 
+  origin_data= origin,
+  step = 0)
+
+exogen_sim <-normalizeGaussian_severalstations(
+  x=prec_gen,
+  data=prec_gen,
+  sample="monthly",
+  origin_x=origin,
+  origin_data=origin,
+  step=0)
+
+generacion_temp <-ComprehensiveTemperatureGenerator (
+  station = stations,
+  Tx_all=obs_tmax,
+  Tn_all=obs_tmin,
+  year_min =year_min,
+  year_max=year_max,
+  year_max_sim = year_max_sim,
+  year_min_sim = year_min_sim,
+  p=p_prec,
+  n_GPCA_iteration=n_GPCA_iter,
+  n_GPCA_iteration_residuals=n_GPCA_iteration_residuals,
+  exogen = exogen,
+  exogen_sim=exogen_sim,
+  sample="monthly",
+  mean_climate_Tn=TN_CLIMATE,
+  mean_climate_Tx=TX_CLIMATE,
+  mean_climate_Tn_sim = TN_CLIMATE_SIM,
+  mean_climate_Tx_sim = TX_CLIMATE_SIM)
+
+
+tmax_gen <- generacion_temp$output$Tx_gen
+
+tmin_gen <- generacion_temp$output$Tn_gen
+
+results_temp <- list(tmax_gen=tmax_gen,
+					 tmin_gen=tmin_gen)
+
+save(results_temp,file="temp_CNRM_245_2061.rda")
+
+print(head(tmax_gen))
+print(head(tmin_gen))
+```
+
+
+GENERACION DEL MASTER
+
+```{r}
+master <- list(prec_gen = prec_gen,
+               tmax_gen = tmax_gen,
+               tmin_gen = tmin_gen)
+
+save(master, file="master_cnrm_245_61.rda")
+```
+
+CNRM 370 41
+
+Entrada base
+
+```{r}
+#establecer el seed
+set.seed(12345)
+select <- dplyr::select
+
+#
+datos <- read.csv("full_base_scenario.csv")
+
+stations <- c("15010", "15014", "15089", "15126", "15201", "15203", "15367")
+
+# Función para crear dataframes por parámetro
+crear_df_param <- function(df, parametro) {
+  df %>%
+    filter(param == parametro) %>%
+    select(-param) %>%
+    pivot_wider(
+      names_from = Name,
+      values_from = valor,
+      values_fill = NA  # Llena con NA los valores faltantes
+    ) %>%
+    arrange(mes_num)  # Ordena por mes_num
+}
+
+# Crear los tres dataframes
+df_prec <- crear_df_param(datos, "prec")
+df_tmax <- crear_df_param(datos, "tmax")
+df_tmin <- crear_df_param(datos, "tmin")
+
+#matrices base
+PREC_CLIMATE <- df_prec %>% 
+  column_to_rownames(var = "mes_num") %>% 
+  as.matrix()
+PREC_CLIMATE <- round(PREC_CLIMATE / c(31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31), 1)
+
+TX_CLIMATE <- df_tmax %>% 
+  column_to_rownames(var = "mes_num") %>% 
+  as.matrix()
+
+TN_CLIMATE <- df_tmin %>% 
+  column_to_rownames(var = "mes_num") %>% 
+  as.matrix()
+
+#datos base
+#Carga de datos
+
+obs_prec <- read.csv("obs_pre_imput.csv", check.names = FALSE) %>%
+  select(all_of(stations)) %>%
+  mutate(
+    # Crear secuencia de fechas
+    date = seq.Date(from = ymd("1970-01-01"), 
+                    to = ymd("2000-12-31"), 
+                    by = "day"),
+    # Extraer año, mes y día
+    year = year(date),
+    month = month(date),
+    day = day(date)
+  ) %>%
+  # Reordenar columnas para que las fechas estén al inicio
+  select( month, day, year, everything(), -date)
+
+obs_tmax <- read.csv("obs_tmax_imput.csv", check.names = F) %>% select(all_of(stations)) %>%
+  mutate(
+    # Crear secuencia de fechas
+    date = seq.Date(from = ymd("1970-01-01"), 
+                    to = ymd("2000-12-31"), 
+                    by = "day"),
+    # Extraer año, mes y día
+    year = year(date),
+    month = month(date),
+    day = day(date)
+  ) %>%
+  # Reordenar columnas para que las fechas estén al inicio
+  select( month, day, year, everything(), -date)
+
+obs_tmin <- read.csv("obs_tmin_imput.csv", check.names = F) %>% select(all_of(stations)) %>%
+  mutate(
+    # Crear secuencia de fechas
+    date = seq.Date(from = ymd("1970-01-01"), 
+                    to = ymd("2000-12-31"), 
+                    by = "day"),
+    # Extraer año, mes y día
+    year = year(date),
+    month = month(date),
+    day = day(date)
+  ) %>%
+  # Reordenar columnas para que las fechas estén al inicio
+  select(year, month, day, everything(), -date)
+
+#Por ahora, para generar la precipitación no consideraremos variables exógenas
+
+
+#Periodo de calibración
+year_max <- 2000
+year_min <- 1970
+origin <- paste(year_min,1,1,sep="-")
+
+#Periodo de simulación
+year_max_sim <- 2060
+year_min_sim <- 2041
+
+#Establecer el periodo calibración
+period <- obs_prec$year>=year_min & obs_prec$year<=year_max
+
+n_GPCA_iter <- 5
+n_GPCA_iteration_residuals <- 5
+
+#orden de autoregresión
+p_prec <- 6
+
+exogen <- NULL
+exogen_sim <- NULL
+
+#Impresion de matrices
+cat("\nMatriz de precipitación:\n")
+print(PREC_CLIMATE)
+
+cat("\nMatriz de tmax:\n")
+print(TX_CLIMATE)
+
+cat("\nMatriz de tmin:\n")
+print(TN_CLIMATE)
+```
+
+LEER ARCHIVOS CAMBIO CLIMATICO Y GENERAR MATRICES
+
+```{r}
+df_prec_sim <- read.csv("prec_cnrm_370_41.csv", check.names =  F)
+
+df_tmax_sim <- read.csv("tmax_cnrm_370_41.csv", check.names = F)
+
+df_tmin_sim <- read.csv("tmin_cnrm_370_41.csv", check.names = F)
+
+PREC_CLIMATE_SIM <- df_prec_sim %>% 
+  column_to_rownames(var = "mes_num") %>%
+  as.matrix()
+
+PREC_CLIMATE_SIM <- round(PREC_CLIMATE_SIM / c(31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31), 1)
+
+TX_CLIMATE_SIM <- df_tmax_sim %>% 
+  column_to_rownames(var = "mes_num") %>% 
+  as.matrix()
+
+TN_CLIMATE_SIM <- df_tmin_sim %>% 
+  column_to_rownames(var = "mes_num") %>% 
+  as.matrix()
+
+
+
+cat("\nMatriz de precipitación:\n")
+print(PREC_CLIMATE_SIM)
+
+cat("\nMatriz de tmax:\n")
+print(TX_CLIMATE_SIM)
+
+cat("\nMatriz de tmin:\n")
+print(TN_CLIMATE_SIM)
+```
+
+GENERACION Y ALMACENAMIENTO DE PRECIPITACION
+
+```{r}
+generacion_p <- ComprehensivePrecipitationGenerator(
+  station = stations, 
+  prec_all = obs_prec,
+  year_min = year_min,
+  year_max = year_max,
+  year_max_sim = year_max_sim,
+  year_min_sim = year_min_sim,
+  p = p_prec,
+  n_GPCA_iteration = n_GPCA_iter,
+  n_GPCA_iteration_residuals = n_GPCA_iteration_residuals,
+  exogen = exogen,
+  exogen_sim = exogen_sim,
+  sample = "monthly",
+  mean_climate_prec = PREC_CLIMATE,
+  mean_climate_prec_sim = PREC_CLIMATE_SIM,
+  no_spline = T
+)
+
+prec_mes <- generacion_p$prec_mes
+prec_gen <- generacion_p$prec_gen
+
+results_prec <- list(prec_gen=prec_gen)
+
+
+save(results_prec,file="prec_CNRM_370_2041.rda")
+
+print(head(prec_gen))
+```
+
+GENERACION DE TEMPERATURA
+
+```{r}
+exogen <- normalizeGaussian_severalstations(
+  x=prec_mes,
+  data = prec_mes,
+  sample= "monthly",
+  origin_x = origin, 
+  origin_data= origin,
+  step = 0)
+
+exogen_sim <-normalizeGaussian_severalstations(
+  x=prec_gen,
+  data=prec_gen,
+  sample="monthly",
+  origin_x=origin,
+  origin_data=origin,
+  step=0)
+
+generacion_temp <-ComprehensiveTemperatureGenerator (
+  station = stations,
+  Tx_all=obs_tmax,
+  Tn_all=obs_tmin,
+  year_min =year_min,
+  year_max=year_max,
+  year_max_sim = year_max_sim,
+  year_min_sim = year_min_sim,
+  p=p_prec,
+  n_GPCA_iteration=n_GPCA_iter,
+  n_GPCA_iteration_residuals=n_GPCA_iteration_residuals,
+  exogen = exogen,
+  exogen_sim=exogen_sim,
+  sample="monthly",
+  mean_climate_Tn=TN_CLIMATE,
+  mean_climate_Tx=TX_CLIMATE,
+  mean_climate_Tn_sim = TN_CLIMATE_SIM,
+  mean_climate_Tx_sim = TX_CLIMATE_SIM)
+
+
+tmax_gen <- generacion_temp$output$Tx_gen
+
+tmin_gen <- generacion_temp$output$Tn_gen
+
+results_temp <- list(tmax_gen=tmax_gen,
+					 tmin_gen=tmin_gen)
+
+save(results_temp,file="temp_CNRM_370_2041.rda")
+
+print(head(tmax_gen))
+print(head(tmin_gen))
+```
+
+
+GENERACION DEL MASTER
+
+```{r}
+master <- list(prec_gen = results_prec$prec_gen,
+               tmax_gen = results_temp$tmax_gen,
+               tmin_gen = results_temp$tmin_gen)
+
+save(master, file="master_cnrm_370_41.rda")
+```
+
+
+CNRM 370 2061
+
+
+entrada base
+
+```{r}
+#establecer el seed
+set.seed(12345)
+select <- dplyr::select
+
+#
+datos <- read.csv("full_base_scenario.csv")
+
+stations <- c("15010", "15014", "15089", "15126", "15201", "15203", "15367")
+
+# Función para crear dataframes por parámetro
+crear_df_param <- function(df, parametro) {
+  df %>%
+    filter(param == parametro) %>%
+    select(-param) %>%
+    pivot_wider(
+      names_from = Name,
+      values_from = valor,
+      values_fill = NA  # Llena con NA los valores faltantes
+    ) %>%
+    arrange(mes_num)  # Ordena por mes_num
+}
+
+# Crear los tres dataframes
+df_prec <- crear_df_param(datos, "prec")
+df_tmax <- crear_df_param(datos, "tmax")
+df_tmin <- crear_df_param(datos, "tmin")
+
+#matrices base
+PREC_CLIMATE <- df_prec %>% 
+  column_to_rownames(var = "mes_num") %>% 
+  as.matrix()
+PREC_CLIMATE <- round(PREC_CLIMATE / c(31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31), 1)
+
+TX_CLIMATE <- df_tmax %>% 
+  column_to_rownames(var = "mes_num") %>% 
+  as.matrix()
+
+TN_CLIMATE <- df_tmin %>% 
+  column_to_rownames(var = "mes_num") %>% 
+  as.matrix()
+
+#datos base
+#Carga de datos
+
+obs_prec <- read.csv("obs_pre_imput.csv", check.names = FALSE) %>%
+  select(all_of(stations)) %>%
+  mutate(
+    # Crear secuencia de fechas
+    date = seq.Date(from = ymd("1970-01-01"), 
+                    to = ymd("2000-12-31"), 
+                    by = "day"),
+    # Extraer año, mes y día
+    year = year(date),
+    month = month(date),
+    day = day(date)
+  ) %>%
+  # Reordenar columnas para que las fechas estén al inicio
+  select( month, day, year, everything(), -date)
+
+obs_tmax <- read.csv("obs_tmax_imput.csv", check.names = F) %>% select(all_of(stations)) %>%
+  mutate(
+    # Crear secuencia de fechas
+    date = seq.Date(from = ymd("1970-01-01"), 
+                    to = ymd("2000-12-31"), 
+                    by = "day"),
+    # Extraer año, mes y día
+    year = year(date),
+    month = month(date),
+    day = day(date)
+  ) %>%
+  # Reordenar columnas para que las fechas estén al inicio
+  select( month, day, year, everything(), -date)
+
+obs_tmin <- read.csv("obs_tmin_imput.csv", check.names = F) %>% select(all_of(stations)) %>%
+  mutate(
+    # Crear secuencia de fechas
+    date = seq.Date(from = ymd("1970-01-01"), 
+                    to = ymd("2000-12-31"), 
+                    by = "day"),
+    # Extraer año, mes y día
+    year = year(date),
+    month = month(date),
+    day = day(date)
+  ) %>%
+  # Reordenar columnas para que las fechas estén al inicio
+  select(year, month, day, everything(), -date)
+
+#Por ahora, para generar la precipitación no consideraremos variables exógenas
+
+
+#Periodo de calibración
+year_max <- 2000
+year_min <- 1970
+origin <- paste(year_min,1,1,sep="-")
+
+#Periodo de simulación
+year_max_sim <- 2060
+year_min_sim <- 2041
+
+#Establecer el periodo calibración
+period <- obs_prec$year>=year_min & obs_prec$year<=year_max
+
+n_GPCA_iter <- 5
+n_GPCA_iteration_residuals <- 5
+
+#orden de autoregresión
+p_prec <- 6
+
+exogen <- NULL
+exogen_sim <- NULL
+
+#Impresion de matrices
+cat("\nMatriz de precipitación:\n")
+print(PREC_CLIMATE)
+
+cat("\nMatriz de tmax:\n")
+print(TX_CLIMATE)
+
+cat("\nMatriz de tmin:\n")
+print(TN_CLIMATE)
+```
+
+LEER ARCHIVOS CAMBIO CLIMATICO Y GENERAR MATRICES
+
+```{r}
+df_prec_sim <- read.csv("prec_cnrm_370_61.csv", check.names =  F)
+
+df_tmax_sim <- read.csv("tmax_cnrm_370_61.csv", check.names = F)
+
+df_tmin_sim <- read.csv("tmin_cnrm_370_61.csv", check.names = F)
+
+PREC_CLIMATE_SIM <- df_prec_sim %>% 
+  column_to_rownames(var = "mes_num") %>%
+  as.matrix()
+
+PREC_CLIMATE_SIM <- round(PREC_CLIMATE_SIM / c(31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31), 1)
+
+TX_CLIMATE_SIM <- df_tmax_sim %>% 
+  column_to_rownames(var = "mes_num") %>% 
+  as.matrix()
+
+TN_CLIMATE_SIM <- df_tmin_sim %>% 
+  column_to_rownames(var = "mes_num") %>% 
+  as.matrix()
+
+
+
+cat("\nMatriz de precipitación:\n")
+print(PREC_CLIMATE_SIM)
+
+cat("\nMatriz de tmax:\n")
+print(TX_CLIMATE_SIM)
+
+cat("\nMatriz de tmin:\n")
+print(TN_CLIMATE_SIM)
+```
+
+GENERACION Y ALMACENAMIENTO DE PRECIPITACION
+
+```{r}
+generacion_p <- ComprehensivePrecipitationGenerator(
+  station = stations, 
+  prec_all = obs_prec,
+  year_min = year_min,
+  year_max = year_max,
+  year_max_sim = year_max_sim,
+  year_min_sim = year_min_sim,
+  p = p_prec,
+  n_GPCA_iteration = n_GPCA_iter,
+  n_GPCA_iteration_residuals = n_GPCA_iteration_residuals,
+  exogen = exogen,
+  exogen_sim = exogen_sim,
+  sample = "monthly",
+  mean_climate_prec = PREC_CLIMATE,
+  mean_climate_prec_sim = PREC_CLIMATE_SIM,
+  no_spline = T
+)
+
+prec_mes <- generacion_p$prec_mes
+prec_gen <- generacion_p$prec_gen
+
+results_prec <- list(prec_gen=prec_gen)
+
+
+save(results_prec,file="prec_CNRM_370_2061.rda")
+
+print(head(prec_gen))
+```
+
+GENERACION DE TEMPERATURA
+
+```{r}
+exogen <- normalizeGaussian_severalstations(
+  x=prec_mes,
+  data = prec_mes,
+  sample= "monthly",
+  origin_x = origin, 
+  origin_data= origin,
+  step = 0)
+
+exogen_sim <-normalizeGaussian_severalstations(
+  x=prec_gen,
+  data=prec_gen,
+  sample="monthly",
+  origin_x=origin,
+  origin_data=origin,
+  step=0)
+
+generacion_temp <-ComprehensiveTemperatureGenerator (
+  station = stations,
+  Tx_all=obs_tmax,
+  Tn_all=obs_tmin,
+  year_min =year_min,
+  year_max=year_max,
+  year_max_sim = year_max_sim,
+  year_min_sim = year_min_sim,
+  p=p_prec,
+  n_GPCA_iteration=n_GPCA_iter,
+  n_GPCA_iteration_residuals=n_GPCA_iteration_residuals,
+  exogen = exogen,
+  exogen_sim=exogen_sim,
+  sample="monthly",
+  mean_climate_Tn=TN_CLIMATE,
+  mean_climate_Tx=TX_CLIMATE,
+  mean_climate_Tn_sim = TN_CLIMATE_SIM,
+  mean_climate_Tx_sim = TX_CLIMATE_SIM)
+
+
+tmax_gen <- generacion_temp$output$Tx_gen
+
+tmin_gen <- generacion_temp$output$Tn_gen
+
+results_temp <- list(tmax_gen=tmax_gen,
+					 tmin_gen=tmin_gen)
+
+save(results_temp,file="temp_CNRM_370_2061.rda")
+
+print(head(tmax_gen))
+print(head(tmin_gen))
+```
+
+
+GENERACION DEL MASTER
+
+```{r}
+master <- list(prec_gen = prec_gen,
+               tmax_gen = tmax_gen,
+               tmin_gen = tmin_gen)
+
+save(master, file="master_cnrm_370_61.rda")
+```
+
+
+CNRM 585 2041
+
+
+entrada base
+
+```{r}
+#establecer el seed
+set.seed(12345)
+select <- dplyr::select
+
+#
+datos <- read.csv("full_base_scenario.csv")
+
+stations <- c("15010", "15014", "15089", "15126", "15201", "15203", "15367")
+
+# Función para crear dataframes por parámetro
+crear_df_param <- function(df, parametro) {
+  df %>%
+    filter(param == parametro) %>%
+    select(-param) %>%
+    pivot_wider(
+      names_from = Name,
+      values_from = valor,
+      values_fill = NA  # Llena con NA los valores faltantes
+    ) %>%
+    arrange(mes_num)  # Ordena por mes_num
+}
+
+# Crear los tres dataframes
+df_prec <- crear_df_param(datos, "prec")
+df_tmax <- crear_df_param(datos, "tmax")
+df_tmin <- crear_df_param(datos, "tmin")
+
+#matrices base
+PREC_CLIMATE <- df_prec %>% 
+  column_to_rownames(var = "mes_num") %>% 
+  as.matrix()
+PREC_CLIMATE <- round(PREC_CLIMATE / c(31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31), 1)
+
+TX_CLIMATE <- df_tmax %>% 
+  column_to_rownames(var = "mes_num") %>% 
+  as.matrix()
+
+TN_CLIMATE <- df_tmin %>% 
+  column_to_rownames(var = "mes_num") %>% 
+  as.matrix()
+
+#datos base
+#Carga de datos
+
+obs_prec <- read.csv("obs_pre_imput.csv", check.names = FALSE) %>%
+  select(all_of(stations)) %>%
+  mutate(
+    # Crear secuencia de fechas
+    date = seq.Date(from = ymd("1970-01-01"), 
+                    to = ymd("2000-12-31"), 
+                    by = "day"),
+    # Extraer año, mes y día
+    year = year(date),
+    month = month(date),
+    day = day(date)
+  ) %>%
+  # Reordenar columnas para que las fechas estén al inicio
+  select( month, day, year, everything(), -date)
+
+obs_tmax <- read.csv("obs_tmax_imput.csv", check.names = F) %>% select(all_of(stations)) %>%
+  mutate(
+    # Crear secuencia de fechas
+    date = seq.Date(from = ymd("1970-01-01"), 
+                    to = ymd("2000-12-31"), 
+                    by = "day"),
+    # Extraer año, mes y día
+    year = year(date),
+    month = month(date),
+    day = day(date)
+  ) %>%
+  # Reordenar columnas para que las fechas estén al inicio
+  select( month, day, year, everything(), -date)
+
+obs_tmin <- read.csv("obs_tmin_imput.csv", check.names = F) %>% select(all_of(stations)) %>%
+  mutate(
+    # Crear secuencia de fechas
+    date = seq.Date(from = ymd("1970-01-01"), 
+                    to = ymd("2000-12-31"), 
+                    by = "day"),
+    # Extraer año, mes y día
+    year = year(date),
+    month = month(date),
+    day = day(date)
+  ) %>%
+  # Reordenar columnas para que las fechas estén al inicio
+  select(year, month, day, everything(), -date)
+
+#Por ahora, para generar la precipitación no consideraremos variables exógenas
+
+
+#Periodo de calibración
+year_max <- 2000
+year_min <- 1970
+origin <- paste(year_min,1,1,sep="-")
+
+#Periodo de simulación
+year_max_sim <- 2060
+year_min_sim <- 2041
+
+#Establecer el periodo calibración
+period <- obs_prec$year>=year_min & obs_prec$year<=year_max
+
+n_GPCA_iter <- 5
+n_GPCA_iteration_residuals <- 5
+
+#orden de autoregresión
+p_prec <- 6
+
+exogen <- NULL
+exogen_sim <- NULL
+
+#Impresion de matrices
+cat("\nMatriz de precipitación:\n")
+print(PREC_CLIMATE)
+
+cat("\nMatriz de tmax:\n")
+print(TX_CLIMATE)
+
+cat("\nMatriz de tmin:\n")
+print(TN_CLIMATE)
+```
+
+LEER ARCHIVOS CAMBIO CLIMATICO Y GENERAR MATRICES
+
+```{r}
+df_prec_sim <- read.csv("prec_cnrm_585_41.csv", check.names =  F)
+
+df_tmax_sim <- read.csv("tmax_cnrm_585_41.csv", check.names = F)
+
+df_tmin_sim <- read.csv("tmin_cnrm_585_41.csv", check.names = F)
+
+PREC_CLIMATE_SIM <- df_prec_sim %>% 
+  column_to_rownames(var = "mes_num") %>%
+  as.matrix()
+
+PREC_CLIMATE_SIM <- round(PREC_CLIMATE_SIM / c(31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31), 1)
+
+TX_CLIMATE_SIM <- df_tmax_sim %>% 
+  column_to_rownames(var = "mes_num") %>% 
+  as.matrix()
+
+TN_CLIMATE_SIM <- df_tmin_sim %>% 
+  column_to_rownames(var = "mes_num") %>% 
+  as.matrix()
+
+
+
+cat("\nMatriz de precipitación:\n")
+print(PREC_CLIMATE_SIM)
+
+cat("\nMatriz de tmax:\n")
+print(TX_CLIMATE_SIM)
+
+cat("\nMatriz de tmin:\n")
+print(TN_CLIMATE_SIM)
+```
+
+GENERACION Y ALMACENAMIENTO DE PRECIPITACION
+
+```{r}
+generacion_p <- ComprehensivePrecipitationGenerator(
+  station = stations, 
+  prec_all = obs_prec,
+  year_min = year_min,
+  year_max = year_max,
+  year_max_sim = year_max_sim,
+  year_min_sim = year_min_sim,
+  p = p_prec,
+  n_GPCA_iteration = n_GPCA_iter,
+  n_GPCA_iteration_residuals = n_GPCA_iteration_residuals,
+  exogen = exogen,
+  exogen_sim = exogen_sim,
+  sample = "monthly",
+  mean_climate_prec = PREC_CLIMATE,
+  mean_climate_prec_sim = PREC_CLIMATE_SIM,
+  no_spline = T
+)
+
+prec_mes <- generacion_p$prec_mes
+prec_gen <- generacion_p$prec_gen
+
+results_prec <- list(prec_gen=prec_gen)
+
+
+save(results_prec,file="prec_CNRM_585_2041.rda")
+
+print(head(prec_gen))
+```
+
+GENERACION DE TEMPERATURA
+
+```{r}
+exogen <- normalizeGaussian_severalstations(
+  x=prec_mes,
+  data = prec_mes,
+  sample= "monthly",
+  origin_x = origin, 
+  origin_data= origin,
+  step = 0)
+
+exogen_sim <-normalizeGaussian_severalstations(
+  x=prec_gen,
+  data=prec_gen,
+  sample="monthly",
+  origin_x=origin,
+  origin_data=origin,
+  step=0)
+
+generacion_temp <-ComprehensiveTemperatureGenerator (
+  station = stations,
+  Tx_all=obs_tmax,
+  Tn_all=obs_tmin,
+  year_min =year_min,
+  year_max=year_max,
+  year_max_sim = year_max_sim,
+  year_min_sim = year_min_sim,
+  p=p_prec,
+  n_GPCA_iteration=n_GPCA_iter,
+  n_GPCA_iteration_residuals=n_GPCA_iteration_residuals,
+  exogen = exogen,
+  exogen_sim=exogen_sim,
+  sample="monthly",
+  mean_climate_Tn=TN_CLIMATE,
+  mean_climate_Tx=TX_CLIMATE,
+  mean_climate_Tn_sim = TN_CLIMATE_SIM,
+  mean_climate_Tx_sim = TX_CLIMATE_SIM)
+
+
+tmax_gen <- generacion_temp$output$Tx_gen
+
+tmin_gen <- generacion_temp$output$Tn_gen
+
+results_temp <- list(tmax_gen=tmax_gen,
+					 tmin_gen=tmin_gen)
+
+save(results_temp,file="temp_CNRM_585_2041.rda")
+
+print(head(tmax_gen))
+print(head(tmin_gen))
+```
+
+
+GENERACION DEL MASTER
+
+```{r}
+master <- list(prec_gen = prec_gen,
+               tmax_gen = tmax_gen,
+               tmin_gen = tmin_gen)
+
+save(master, file="master_cnrm_585_41.rda")
+```
+
+
+CNRM 585 61
+
+entrada base
+
+```{r}
+#establecer el seed
+set.seed(12345)
+select <- dplyr::select
+
+#
+datos <- read.csv("full_base_scenario.csv")
+
+stations <- c("15010", "15014", "15089", "15126", "15201", "15203", "15367")
+
+# Función para crear dataframes por parámetro
+crear_df_param <- function(df, parametro) {
+  df %>%
+    filter(param == parametro) %>%
+    select(-param) %>%
+    pivot_wider(
+      names_from = Name,
+      values_from = valor,
+      values_fill = NA  # Llena con NA los valores faltantes
+    ) %>%
+    arrange(mes_num)  # Ordena por mes_num
+}
+
+# Crear los tres dataframes
+df_prec <- crear_df_param(datos, "prec")
+df_tmax <- crear_df_param(datos, "tmax")
+df_tmin <- crear_df_param(datos, "tmin")
+
+#matrices base
+PREC_CLIMATE <- df_prec %>% 
+  column_to_rownames(var = "mes_num") %>% 
+  as.matrix()
+PREC_CLIMATE <- round(PREC_CLIMATE / c(31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31), 1)
+
+TX_CLIMATE <- df_tmax %>% 
+  column_to_rownames(var = "mes_num") %>% 
+  as.matrix()
+
+TN_CLIMATE <- df_tmin %>% 
+  column_to_rownames(var = "mes_num") %>% 
+  as.matrix()
+
+#datos base
+#Carga de datos
+
+obs_prec <- read.csv("obs_pre_imput.csv", check.names = FALSE) %>%
+  select(all_of(stations)) %>%
+  mutate(
+    # Crear secuencia de fechas
+    date = seq.Date(from = ymd("1970-01-01"), 
+                    to = ymd("2000-12-31"), 
+                    by = "day"),
+    # Extraer año, mes y día
+    year = year(date),
+    month = month(date),
+    day = day(date)
+  ) %>%
+  # Reordenar columnas para que las fechas estén al inicio
+  select( month, day, year, everything(), -date)
+
+obs_tmax <- read.csv("obs_tmax_imput.csv", check.names = F) %>% select(all_of(stations)) %>%
+  mutate(
+    # Crear secuencia de fechas
+    date = seq.Date(from = ymd("1970-01-01"), 
+                    to = ymd("2000-12-31"), 
+                    by = "day"),
+    # Extraer año, mes y día
+    year = year(date),
+    month = month(date),
+    day = day(date)
+  ) %>%
+  # Reordenar columnas para que las fechas estén al inicio
+  select( month, day, year, everything(), -date)
+
+obs_tmin <- read.csv("obs_tmin_imput.csv", check.names = F) %>% select(all_of(stations)) %>%
+  mutate(
+    # Crear secuencia de fechas
+    date = seq.Date(from = ymd("1970-01-01"), 
+                    to = ymd("2000-12-31"), 
+                    by = "day"),
+    # Extraer año, mes y día
+    year = year(date),
+    month = month(date),
+    day = day(date)
+  ) %>%
+  # Reordenar columnas para que las fechas estén al inicio
+  select(year, month, day, everything(), -date)
+
+#Por ahora, para generar la precipitación no consideraremos variables exógenas
+
+
+#Periodo de calibración
+year_max <- 2000
+year_min <- 1970
+origin <- paste(year_min,1,1,sep="-")
+
+#Periodo de simulación
+year_max_sim <- 2060
+year_min_sim <- 2041
+
+#Establecer el periodo calibración
+period <- obs_prec$year>=year_min & obs_prec$year<=year_max
+
+n_GPCA_iter <- 5
+n_GPCA_iteration_residuals <- 5
+
+#orden de autoregresión
+p_prec <- 6
+
+exogen <- NULL
+exogen_sim <- NULL
+
+#Impresion de matrices
+cat("\nMatriz de precipitación:\n")
+print(PREC_CLIMATE)
+
+cat("\nMatriz de tmax:\n")
+print(TX_CLIMATE)
+
+cat("\nMatriz de tmin:\n")
+print(TN_CLIMATE)
+```
+
+LEER ARCHIVOS CAMBIO CLIMATICO Y GENERAR MATRICES
+
+```{r}
+df_prec_sim <- read.csv("prec_cnrm_585_61.csv", check.names =  F)
+
+df_tmax_sim <- read.csv("tmax_cnrm_585_61.csv", check.names = F)
+
+df_tmin_sim <- read.csv("tmin_cnrm_585_61.csv", check.names = F)
+
+PREC_CLIMATE_SIM <- df_prec_sim %>% 
+  column_to_rownames(var = "mes_num") %>%
+  as.matrix()
+
+PREC_CLIMATE_SIM <- round(PREC_CLIMATE_SIM / c(31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31), 1)
+
+TX_CLIMATE_SIM <- df_tmax_sim %>% 
+  column_to_rownames(var = "mes_num") %>% 
+  as.matrix()
+
+TN_CLIMATE_SIM <- df_tmin_sim %>% 
+  column_to_rownames(var = "mes_num") %>% 
+  as.matrix()
+
+
+
+cat("\nMatriz de precipitación:\n")
+print(PREC_CLIMATE_SIM)
+
+cat("\nMatriz de tmax:\n")
+print(TX_CLIMATE_SIM)
+
+cat("\nMatriz de tmin:\n")
+print(TN_CLIMATE_SIM)
+```
+
+GENERACION Y ALMACENAMIENTO DE PRECIPITACION
+
+```{r}
+generacion_p <- ComprehensivePrecipitationGenerator(
+  station = stations, 
+  prec_all = obs_prec,
+  year_min = year_min,
+  year_max = year_max,
+  year_max_sim = year_max_sim,
+  year_min_sim = year_min_sim,
+  p = p_prec,
+  n_GPCA_iteration = n_GPCA_iter,
+  n_GPCA_iteration_residuals = n_GPCA_iteration_residuals,
+  exogen = exogen,
+  exogen_sim = exogen_sim,
+  sample = "monthly",
+  mean_climate_prec = PREC_CLIMATE,
+  mean_climate_prec_sim = PREC_CLIMATE_SIM,
+  no_spline = T
+)
+
+prec_mes <- generacion_p$prec_mes
+prec_gen <- generacion_p$prec_gen
+
+results_prec <- list(prec_gen=prec_gen)
+
+
+save(results_prec,file="prec_CNRM_585_2061.rda")
+
+print(head(prec_gen))
+```
+
+GENERACION DE TEMPERATURA
+
+```{r}
+exogen <- normalizeGaussian_severalstations(
+  x=prec_mes,
+  data = prec_mes,
+  sample= "monthly",
+  origin_x = origin, 
+  origin_data= origin,
+  step = 0)
+
+exogen_sim <-normalizeGaussian_severalstations(
+  x=prec_gen,
+  data=prec_gen,
+  sample="monthly",
+  origin_x=origin,
+  origin_data=origin,
+  step=0)
+
+generacion_temp <-ComprehensiveTemperatureGenerator (
+  station = stations,
+  Tx_all=obs_tmax,
+  Tn_all=obs_tmin,
+  year_min =year_min,
+  year_max=year_max,
+  year_max_sim = year_max_sim,
+  year_min_sim = year_min_sim,
+  p=p_prec,
+  n_GPCA_iteration=n_GPCA_iter,
+  n_GPCA_iteration_residuals=n_GPCA_iteration_residuals,
+  exogen = exogen,
+  exogen_sim=exogen_sim,
+  sample="monthly",
+  mean_climate_Tn=TN_CLIMATE,
+  mean_climate_Tx=TX_CLIMATE,
+  mean_climate_Tn_sim = TN_CLIMATE_SIM,
+  mean_climate_Tx_sim = TX_CLIMATE_SIM)
+
+
+tmax_gen <- generacion_temp$output$Tx_gen
+
+tmin_gen <- generacion_temp$output$Tn_gen
+
+results_temp <- list(tmax_gen=tmax_gen,
+					 tmin_gen=tmin_gen)
+
+save(results_temp,file="temp_CNRM_585_2061.rda")
+
+print(head(tmax_gen))
+print(head(tmin_gen))
+```
+
+
+GENERACION DEL MASTER
+
+```{r}
+master <- list(prec_gen = prec_gen,
+               tmax_gen = tmax_gen,
+               tmin_gen = tmin_gen)
+
+save(master, file="master_cnrm_585_61.rda")
+```
+
+
+
+------------------------------------------------------------------------
+
+GISS 245 2041
+
+Entrada base
+
+```{r}
+#establecer el seed
+set.seed(12345)
+select <- dplyr::select
+
+#
+datos <- read.csv("full_base_scenario.csv")
+
+stations <- c("15010", "15014", "15089", "15126", "15201", "15203", "15367")
+
+# Función para crear dataframes por parámetro
+crear_df_param <- function(df, parametro) {
+  df %>%
+    filter(param == parametro) %>%
+    select(-param) %>%
+    pivot_wider(
+      names_from = Name,
+      values_from = valor,
+      values_fill = NA  # Llena con NA los valores faltantes
+    ) %>%
+    arrange(mes_num)  # Ordena por mes_num
+}
+
+# Crear los tres dataframes
+df_prec <- crear_df_param(datos, "prec")
+df_tmax <- crear_df_param(datos, "tmax")
+df_tmin <- crear_df_param(datos, "tmin")
+
+#matrices base
+PREC_CLIMATE <- df_prec %>% 
+  column_to_rownames(var = "mes_num") %>% 
+  as.matrix()
+PREC_CLIMATE <- round(PREC_CLIMATE / c(31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31), 1)
+
+TX_CLIMATE <- df_tmax %>% 
+  column_to_rownames(var = "mes_num") %>% 
+  as.matrix()
+
+TN_CLIMATE <- df_tmin %>% 
+  column_to_rownames(var = "mes_num") %>% 
+  as.matrix()
+
+#datos base
+#Carga de datos
+
+obs_prec <- read.csv("obs_pre_imput.csv", check.names = FALSE) %>%
+  select(all_of(stations)) %>%
+  mutate(
+    # Crear secuencia de fechas
+    date = seq.Date(from = ymd("1970-01-01"), 
+                    to = ymd("2000-12-31"), 
+                    by = "day"),
+    # Extraer año, mes y día
+    year = year(date),
+    month = month(date),
+    day = day(date)
+  ) %>%
+  # Reordenar columnas para que las fechas estén al inicio
+  select( month, day, year, everything(), -date)
+
+obs_tmax <- read.csv("obs_tmax_imput.csv", check.names = F) %>% select(all_of(stations)) %>%
+  mutate(
+    # Crear secuencia de fechas
+    date = seq.Date(from = ymd("1970-01-01"), 
+                    to = ymd("2000-12-31"), 
+                    by = "day"),
+    # Extraer año, mes y día
+    year = year(date),
+    month = month(date),
+    day = day(date)
+  ) %>%
+  # Reordenar columnas para que las fechas estén al inicio
+  select( month, day, year, everything(), -date)
+
+obs_tmin <- read.csv("obs_tmin_imput.csv", check.names = F) %>% select(all_of(stations)) %>%
+  mutate(
+    # Crear secuencia de fechas
+    date = seq.Date(from = ymd("1970-01-01"), 
+                    to = ymd("2000-12-31"), 
+                    by = "day"),
+    # Extraer año, mes y día
+    year = year(date),
+    month = month(date),
+    day = day(date)
+  ) %>%
+  # Reordenar columnas para que las fechas estén al inicio
+  select(year, month, day, everything(), -date)
+
+#Por ahora, para generar la precipitación no consideraremos variables exógenas
+
+
+#Periodo de calibración
+year_max <- 2000
+year_min <- 1970
+origin <- paste(year_min,1,1,sep="-")
+
+#Periodo de simulación
+year_max_sim <- 2060
+year_min_sim <- 2041
+
+#Establecer el periodo calibración
+period <- obs_prec$year>=year_min & obs_prec$year<=year_max
+
+n_GPCA_iter <- 5
+n_GPCA_iteration_residuals <- 5
+
+#orden de autoregresión
+p_prec <- 6
+
+exogen <- NULL
+exogen_sim <- NULL
+
+#Impresion de matrices
+cat("\nMatriz de precipitación:\n")
+print(PREC_CLIMATE)
+
+cat("\nMatriz de tmax:\n")
+print(TX_CLIMATE)
+
+cat("\nMatriz de tmin:\n")
+print(TN_CLIMATE)
+```
+
+LEER ARCHIVOS CAMBIO CLIMATICO Y GENERAR MATRICES
+
+```{r}
+df_prec_sim <- read.csv("prec_giss_245_41.csv", check.names =  F)
+
+df_tmax_sim <- read.csv("tmax_giss_245_41.csv", check.names = F)
+
+df_tmin_sim <- read.csv("tmin_giss_245_41.csv", check.names = F)
+
+PREC_CLIMATE_SIM <- df_prec_sim %>% 
+  column_to_rownames(var = "mes_num") %>%
+  as.matrix()
+
+PREC_CLIMATE_SIM <- round(PREC_CLIMATE_SIM / c(31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31), 1)
+
+TX_CLIMATE_SIM <- df_tmax_sim %>% 
+  column_to_rownames(var = "mes_num") %>% 
+  as.matrix()
+
+TN_CLIMATE_SIM <- df_tmin_sim %>% 
+  column_to_rownames(var = "mes_num") %>% 
+  as.matrix()
+
+
+
+cat("\nMatriz de precipitación:\n")
+print(PREC_CLIMATE_SIM)
+
+cat("\nMatriz de tmax:\n")
+print(TX_CLIMATE_SIM)
+
+cat("\nMatriz de tmin:\n")
+print(TN_CLIMATE_SIM)
+```
+
+GENERACION Y ALMACENAMIENTO DE PRECIPITACION
+
+```{r}
+generacion_p <- ComprehensivePrecipitationGenerator(
+  station = stations, 
+  prec_all = obs_prec,
+  year_min = year_min,
+  year_max = year_max,
+  year_max_sim = year_max_sim,
+  year_min_sim = year_min_sim,
+  p = p_prec,
+  n_GPCA_iteration = n_GPCA_iter,
+  n_GPCA_iteration_residuals = n_GPCA_iteration_residuals,
+  exogen = exogen,
+  exogen_sim = exogen_sim,
+  sample = "monthly",
+  mean_climate_prec = PREC_CLIMATE,
+  mean_climate_prec_sim = PREC_CLIMATE_SIM,
+  no_spline = T
+)
+
+prec_mes <- generacion_p$prec_mes
+prec_gen <- generacion_p$prec_gen
+
+results_prec <- list(prec_gen=prec_gen)
+
+
+save(results_prec,file="prec_GISS_245_2041.rda")
+
+print(head(prec_gen))
+```
+
+GENERACION DE TEMPERATURA
+
+```{r}
+exogen <- normalizeGaussian_severalstations(
+  x=prec_mes,
+  data = prec_mes,
+  sample= "monthly",
+  origin_x = origin, 
+  origin_data= origin,
+  step = 0)
+
+exogen_sim <-normalizeGaussian_severalstations(
+  x=prec_gen,
+  data=prec_gen,
+  sample="monthly",
+  origin_x=origin,
+  origin_data=origin,
+  step=0)
+
+generacion_temp <-ComprehensiveTemperatureGenerator (
+  station = stations,
+  Tx_all=obs_tmax,
+  Tn_all=obs_tmin,
+  year_min =year_min,
+  year_max=year_max,
+  year_max_sim = year_max_sim,
+  year_min_sim = year_min_sim,
+  p=p_prec,
+  n_GPCA_iteration=n_GPCA_iter,
+  n_GPCA_iteration_residuals=n_GPCA_iteration_residuals,
+  exogen = exogen,
+  exogen_sim=exogen_sim,
+  sample="monthly",
+  mean_climate_Tn=TN_CLIMATE,
+  mean_climate_Tx=TX_CLIMATE,
+  mean_climate_Tn_sim = TN_CLIMATE_SIM,
+  mean_climate_Tx_sim = TX_CLIMATE_SIM)
+
+
+tmax_gen <- generacion_temp$output$Tx_gen
+
+tmin_gen <- generacion_temp$output$Tn_gen
+
+results_temp <- list(tmax_gen=tmax_gen,
+					 tmin_gen=tmin_gen)
+
+save(results_temp,file="temp_GISS_245_2041.rda")
+
+print(head(tmax_gen))
+print(head(tmin_gen))
+```
+
+
+GENERACION DEL MASTER
+
+```{r}
+master <- list(prec_gen = prec_gen,
+               tmax_gen = tmax_gen,
+               tmin_gen = tmin_gen)
+
+save(master, file="master_giss_245_41.rda")
+```
+
+
+ESCENARIO 2. GISS 245 61
+
+Entrada base
+
+```{r}
+#establecer el seed
+set.seed(12345)
+select <- dplyr::select
+
+#
+datos <- read.csv("full_base_scenario.csv")
+
+stations <- c("15010", "15014", "15089", "15126", "15201", "15203", "15367")
+
+# Función para crear dataframes por parámetro
+crear_df_param <- function(df, parametro) {
+  df %>%
+    filter(param == parametro) %>%
+    select(-param) %>%
+    pivot_wider(
+      names_from = Name,
+      values_from = valor,
+      values_fill = NA  # Llena con NA los valores faltantes
+    ) %>%
+    arrange(mes_num)  # Ordena por mes_num
+}
+
+# Crear los tres dataframes
+df_prec <- crear_df_param(datos, "prec")
+df_tmax <- crear_df_param(datos, "tmax")
+df_tmin <- crear_df_param(datos, "tmin")
+
+#matrices base
+PREC_CLIMATE <- df_prec %>% 
+  column_to_rownames(var = "mes_num") %>% 
+  as.matrix()
+PREC_CLIMATE <- round(PREC_CLIMATE / c(31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31), 1)
+
+TX_CLIMATE <- df_tmax %>% 
+  column_to_rownames(var = "mes_num") %>% 
+  as.matrix()
+
+TN_CLIMATE <- df_tmin %>% 
+  column_to_rownames(var = "mes_num") %>% 
+  as.matrix()
+
+#datos base
+#Carga de datos
+
+obs_prec <- read.csv("obs_pre_imput.csv", check.names = FALSE) %>%
+  select(all_of(stations)) %>%
+  mutate(
+    # Crear secuencia de fechas
+    date = seq.Date(from = ymd("1970-01-01"), 
+                    to = ymd("2000-12-31"), 
+                    by = "day"),
+    # Extraer año, mes y día
+    year = year(date),
+    month = month(date),
+    day = day(date)
+  ) %>%
+  # Reordenar columnas para que las fechas estén al inicio
+  select( month, day, year, everything(), -date)
+
+obs_tmax <- read.csv("obs_tmax_imput.csv", check.names = F) %>% select(all_of(stations)) %>%
+  mutate(
+    # Crear secuencia de fechas
+    date = seq.Date(from = ymd("1970-01-01"), 
+                    to = ymd("2000-12-31"), 
+                    by = "day"),
+    # Extraer año, mes y día
+    year = year(date),
+    month = month(date),
+    day = day(date)
+  ) %>%
+  # Reordenar columnas para que las fechas estén al inicio
+  select( month, day, year, everything(), -date)
+
+obs_tmin <- read.csv("obs_tmin_imput.csv", check.names = F) %>% select(all_of(stations)) %>%
+  mutate(
+    # Crear secuencia de fechas
+    date = seq.Date(from = ymd("1970-01-01"), 
+                    to = ymd("2000-12-31"), 
+                    by = "day"),
+    # Extraer año, mes y día
+    year = year(date),
+    month = month(date),
+    day = day(date)
+  ) %>%
+  # Reordenar columnas para que las fechas estén al inicio
+  select(year, month, day, everything(), -date)
+
+#Por ahora, para generar la precipitación no consideraremos variables exógenas
+
+
+#Periodo de calibración
+year_max <- 2000
+year_min <- 1970
+origin <- paste(year_min,1,1,sep="-")
+
+#Periodo de simulación
+year_max_sim <- 2060
+year_min_sim <- 2041
+
+#Establecer el periodo calibración
+period <- obs_prec$year>=year_min & obs_prec$year<=year_max
+
+n_GPCA_iter <- 5
+n_GPCA_iteration_residuals <- 5
+
+#orden de autoregresión
+p_prec <- 6
+
+exogen <- NULL
+exogen_sim <- NULL
+
+#Impresion de matrices
+cat("\nMatriz de precipitación:\n")
+print(PREC_CLIMATE)
+
+cat("\nMatriz de tmax:\n")
+print(TX_CLIMATE)
+
+cat("\nMatriz de tmin:\n")
+print(TN_CLIMATE)
+```
+
+LEER ARCHIVOS CAMBIO CLIMATICO Y GENERAR MATRICES
+
+```{r}
+df_prec_sim <- read.csv("prec_giss_245_61.csv", check.names =  F)
+
+df_tmax_sim <- read.csv("tmax_giss_245_61.csv", check.names = F)
+
+df_tmin_sim <- read.csv("tmin_giss_245_61.csv", check.names = F)
+
+PREC_CLIMATE_SIM <- df_prec_sim %>% 
+  column_to_rownames(var = "mes_num") %>%
+  as.matrix()
+
+PREC_CLIMATE_SIM <- round(PREC_CLIMATE_SIM / c(31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31), 1)
+
+TX_CLIMATE_SIM <- df_tmax_sim %>% 
+  column_to_rownames(var = "mes_num") %>% 
+  as.matrix()
+
+TN_CLIMATE_SIM <- df_tmin_sim %>% 
+  column_to_rownames(var = "mes_num") %>% 
+  as.matrix()
+
+
+
+cat("\nMatriz de precipitación:\n")
+print(PREC_CLIMATE_SIM)
+
+cat("\nMatriz de tmax:\n")
+print(TX_CLIMATE_SIM)
+
+cat("\nMatriz de tmin:\n")
+print(TN_CLIMATE_SIM)
+```
+
+GENERACION Y ALMACENAMIENTO DE PRECIPITACION
+
+```{r}
+generacion_p <- ComprehensivePrecipitationGenerator(
+  station = stations, 
+  prec_all = obs_prec,
+  year_min = year_min,
+  year_max = year_max,
+  year_max_sim = year_max_sim,
+  year_min_sim = year_min_sim,
+  p = p_prec,
+  n_GPCA_iteration = n_GPCA_iter,
+  n_GPCA_iteration_residuals = n_GPCA_iteration_residuals,
+  exogen = exogen,
+  exogen_sim = exogen_sim,
+  sample = "monthly",
+  mean_climate_prec = PREC_CLIMATE,
+  mean_climate_prec_sim = PREC_CLIMATE_SIM,
+  no_spline = T
+)
+
+prec_mes <- generacion_p$prec_mes
+prec_gen <- generacion_p$prec_gen
+
+results_prec <- list(prec_gen=prec_gen)
+
+
+save(results_prec,file="prec_GISS_245_2061.rda")
+
+print(head(prec_gen))
+```
+
+GENERACION DE TEMPERATURA
+
+```{r}
+exogen <- normalizeGaussian_severalstations(
+  x=prec_mes,
+  data = prec_mes,
+  sample= "monthly",
+  origin_x = origin, 
+  origin_data= origin,
+  step = 0)
+
+exogen_sim <-normalizeGaussian_severalstations(
+  x=prec_gen,
+  data=prec_gen,
+  sample="monthly",
+  origin_x=origin,
+  origin_data=origin,
+  step=0)
+
+generacion_temp <-ComprehensiveTemperatureGenerator (
+  station = stations,
+  Tx_all=obs_tmax,
+  Tn_all=obs_tmin,
+  year_min =year_min,
+  year_max=year_max,
+  year_max_sim = year_max_sim,
+  year_min_sim = year_min_sim,
+  p=p_prec,
+  n_GPCA_iteration=n_GPCA_iter,
+  n_GPCA_iteration_residuals=n_GPCA_iteration_residuals,
+  exogen = exogen,
+  exogen_sim=exogen_sim,
+  sample="monthly",
+  mean_climate_Tn=TN_CLIMATE,
+  mean_climate_Tx=TX_CLIMATE,
+  mean_climate_Tn_sim = TN_CLIMATE_SIM,
+  mean_climate_Tx_sim = TX_CLIMATE_SIM)
+
+
+tmax_gen <- generacion_temp$output$Tx_gen
+
+tmin_gen <- generacion_temp$output$Tn_gen
+
+results_temp <- list(tmax_gen=tmax_gen,
+					 tmin_gen=tmin_gen)
+
+save(results_temp,file="temp_GISS_245_2061.rda")
+
+print(head(tmax_gen))
+print(head(tmin_gen))
+```
+
+
+GENERACION DEL MASTER
+
+```{r}
+master <- list(prec_gen = prec_gen,
+               tmax_gen = tmax_gen,
+               tmin_gen = tmin_gen)
+
+save(master, file="master_giss_245_61.rda")
+```
+
+GISS 370 41
+
+Entrada base
+
+```{r}
+#establecer el seed
+set.seed(12345)
+select <- dplyr::select
+
+#
+datos <- read.csv("full_base_scenario.csv")
+
+stations <- c("15010", "15014", "15089", "15126", "15201", "15203", "15367")
+
+# Función para crear dataframes por parámetro
+crear_df_param <- function(df, parametro) {
+  df %>%
+    filter(param == parametro) %>%
+    select(-param) %>%
+    pivot_wider(
+      names_from = Name,
+      values_from = valor,
+      values_fill = NA  # Llena con NA los valores faltantes
+    ) %>%
+    arrange(mes_num)  # Ordena por mes_num
+}
+
+# Crear los tres dataframes
+df_prec <- crear_df_param(datos, "prec")
+df_tmax <- crear_df_param(datos, "tmax")
+df_tmin <- crear_df_param(datos, "tmin")
+
+#matrices base
+PREC_CLIMATE <- df_prec %>% 
+  column_to_rownames(var = "mes_num") %>% 
+  as.matrix()
+PREC_CLIMATE <- round(PREC_CLIMATE / c(31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31), 1)
+
+TX_CLIMATE <- df_tmax %>% 
+  column_to_rownames(var = "mes_num") %>% 
+  as.matrix()
+
+TN_CLIMATE <- df_tmin %>% 
+  column_to_rownames(var = "mes_num") %>% 
+  as.matrix()
+
+#datos base
+#Carga de datos
+
+obs_prec <- read.csv("obs_pre_imput.csv", check.names = FALSE) %>%
+  select(all_of(stations)) %>%
+  mutate(
+    # Crear secuencia de fechas
+    date = seq.Date(from = ymd("1970-01-01"), 
+                    to = ymd("2000-12-31"), 
+                    by = "day"),
+    # Extraer año, mes y día
+    year = year(date),
+    month = month(date),
+    day = day(date)
+  ) %>%
+  # Reordenar columnas para que las fechas estén al inicio
+  select( month, day, year, everything(), -date)
+
+obs_tmax <- read.csv("obs_tmax_imput.csv", check.names = F) %>% select(all_of(stations)) %>%
+  mutate(
+    # Crear secuencia de fechas
+    date = seq.Date(from = ymd("1970-01-01"), 
+                    to = ymd("2000-12-31"), 
+                    by = "day"),
+    # Extraer año, mes y día
+    year = year(date),
+    month = month(date),
+    day = day(date)
+  ) %>%
+  # Reordenar columnas para que las fechas estén al inicio
+  select( month, day, year, everything(), -date)
+
+obs_tmin <- read.csv("obs_tmin_imput.csv", check.names = F) %>% select(all_of(stations)) %>%
+  mutate(
+    # Crear secuencia de fechas
+    date = seq.Date(from = ymd("1970-01-01"), 
+                    to = ymd("2000-12-31"), 
+                    by = "day"),
+    # Extraer año, mes y día
+    year = year(date),
+    month = month(date),
+    day = day(date)
+  ) %>%
+  # Reordenar columnas para que las fechas estén al inicio
+  select(year, month, day, everything(), -date)
+
+#Por ahora, para generar la precipitación no consideraremos variables exógenas
+
+
+#Periodo de calibración
+year_max <- 2000
+year_min <- 1970
+origin <- paste(year_min,1,1,sep="-")
+
+#Periodo de simulación
+year_max_sim <- 2060
+year_min_sim <- 2041
+
+#Establecer el periodo calibración
+period <- obs_prec$year>=year_min & obs_prec$year<=year_max
+
+n_GPCA_iter <- 5
+n_GPCA_iteration_residuals <- 5
+
+#orden de autoregresión
+p_prec <- 6
+
+exogen <- NULL
+exogen_sim <- NULL
+
+#Impresion de matrices
+cat("\nMatriz de precipitación:\n")
+print(PREC_CLIMATE)
+
+cat("\nMatriz de tmax:\n")
+print(TX_CLIMATE)
+
+cat("\nMatriz de tmin:\n")
+print(TN_CLIMATE)
+```
+
+LEER ARCHIVOS CAMBIO CLIMATICO Y GENERAR MATRICES
+
+```{r}
+df_prec_sim <- read.csv("prec_giss_370_41.csv", check.names =  F)
+
+df_tmax_sim <- read.csv("tmax_giss_370_41.csv", check.names = F)
+
+df_tmin_sim <- read.csv("tmin_giss_370_41.csv", check.names = F)
+
+PREC_CLIMATE_SIM <- df_prec_sim %>% 
+  column_to_rownames(var = "mes_num") %>%
+  as.matrix()
+
+PREC_CLIMATE_SIM <- round(PREC_CLIMATE_SIM / c(31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31), 1)
+
+TX_CLIMATE_SIM <- df_tmax_sim %>% 
+  column_to_rownames(var = "mes_num") %>% 
+  as.matrix()
+
+TN_CLIMATE_SIM <- df_tmin_sim %>% 
+  column_to_rownames(var = "mes_num") %>% 
+  as.matrix()
+
+
+
+cat("\nMatriz de precipitación:\n")
+print(PREC_CLIMATE_SIM)
+
+cat("\nMatriz de tmax:\n")
+print(TX_CLIMATE_SIM)
+
+cat("\nMatriz de tmin:\n")
+print(TN_CLIMATE_SIM)
+```
+
+GENERACION Y ALMACENAMIENTO DE PRECIPITACION
+
+```{r}
+generacion_p <- ComprehensivePrecipitationGenerator(
+  station = stations, 
+  prec_all = obs_prec,
+  year_min = year_min,
+  year_max = year_max,
+  year_max_sim = year_max_sim,
+  year_min_sim = year_min_sim,
+  p = p_prec,
+  n_GPCA_iteration = n_GPCA_iter,
+  n_GPCA_iteration_residuals = n_GPCA_iteration_residuals,
+  exogen = exogen,
+  exogen_sim = exogen_sim,
+  sample = "monthly",
+  mean_climate_prec = PREC_CLIMATE,
+  mean_climate_prec_sim = PREC_CLIMATE_SIM,
+  no_spline = T
+)
+
+prec_mes <- generacion_p$prec_mes
+prec_gen <- generacion_p$prec_gen
+
+results_prec <- list(prec_gen=prec_gen)
+
+
+save(results_prec,file="prec_GISS_370_2041.rda")
+
+print(head(prec_gen))
+```
+
+GENERACION DE TEMPERATURA
+
+```{r}
+exogen <- normalizeGaussian_severalstations(
+  x=prec_mes,
+  data = prec_mes,
+  sample= "monthly",
+  origin_x = origin, 
+  origin_data= origin,
+  step = 0)
+
+exogen_sim <-normalizeGaussian_severalstations(
+  x=prec_gen,
+  data=prec_gen,
+  sample="monthly",
+  origin_x=origin,
+  origin_data=origin,
+  step=0)
+
+generacion_temp <-ComprehensiveTemperatureGenerator (
+  station = stations,
+  Tx_all=obs_tmax,
+  Tn_all=obs_tmin,
+  year_min =year_min,
+  year_max=year_max,
+  year_max_sim = year_max_sim,
+  year_min_sim = year_min_sim,
+  p=p_prec,
+  n_GPCA_iteration=n_GPCA_iter,
+  n_GPCA_iteration_residuals=n_GPCA_iteration_residuals,
+  exogen = exogen,
+  exogen_sim=exogen_sim,
+  sample="monthly",
+  mean_climate_Tn=TN_CLIMATE,
+  mean_climate_Tx=TX_CLIMATE,
+  mean_climate_Tn_sim = TN_CLIMATE_SIM,
+  mean_climate_Tx_sim = TX_CLIMATE_SIM)
+
+
+tmax_gen <- generacion_temp$output$Tx_gen
+
+tmin_gen <- generacion_temp$output$Tn_gen
+
+results_temp <- list(tmax_gen=tmax_gen,
+					 tmin_gen=tmin_gen)
+
+save(results_temp,file="temp_GISS_370_2041.rda")
+
+print(head(tmax_gen))
+print(head(tmin_gen))
+```
+
+
+GENERACION DEL MASTER
+
+```{r}
+master <- list(prec_gen = prec_gen,
+               tmax_gen = tmax_gen,
+               tmin_gen = tmin_gen)
+
+save(master, file="master_giss_370_41.rda")
+```
+
+
+CNRM 370 2061
+
+
+entrada base
+
+```{r}
+#establecer el seed
+set.seed(12345)
+select <- dplyr::select
+
+#
+datos <- read.csv("full_base_scenario.csv")
+
+stations <- c("15010", "15014", "15089", "15126", "15201", "15203", "15367")
+
+# Función para crear dataframes por parámetro
+crear_df_param <- function(df, parametro) {
+  df %>%
+    filter(param == parametro) %>%
+    select(-param) %>%
+    pivot_wider(
+      names_from = Name,
+      values_from = valor,
+      values_fill = NA  # Llena con NA los valores faltantes
+    ) %>%
+    arrange(mes_num)  # Ordena por mes_num
+}
+
+# Crear los tres dataframes
+df_prec <- crear_df_param(datos, "prec")
+df_tmax <- crear_df_param(datos, "tmax")
+df_tmin <- crear_df_param(datos, "tmin")
+
+#matrices base
+PREC_CLIMATE <- df_prec %>% 
+  column_to_rownames(var = "mes_num") %>% 
+  as.matrix()
+PREC_CLIMATE <- round(PREC_CLIMATE / c(31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31), 1)
+
+TX_CLIMATE <- df_tmax %>% 
+  column_to_rownames(var = "mes_num") %>% 
+  as.matrix()
+
+TN_CLIMATE <- df_tmin %>% 
+  column_to_rownames(var = "mes_num") %>% 
+  as.matrix()
+
+#datos base
+#Carga de datos
+
+obs_prec <- read.csv("obs_pre_imput.csv", check.names = FALSE) %>%
+  select(all_of(stations)) %>%
+  mutate(
+    # Crear secuencia de fechas
+    date = seq.Date(from = ymd("1970-01-01"), 
+                    to = ymd("2000-12-31"), 
+                    by = "day"),
+    # Extraer año, mes y día
+    year = year(date),
+    month = month(date),
+    day = day(date)
+  ) %>%
+  # Reordenar columnas para que las fechas estén al inicio
+  select( month, day, year, everything(), -date)
+
+obs_tmax <- read.csv("obs_tmax_imput.csv", check.names = F) %>% select(all_of(stations)) %>%
+  mutate(
+    # Crear secuencia de fechas
+    date = seq.Date(from = ymd("1970-01-01"), 
+                    to = ymd("2000-12-31"), 
+                    by = "day"),
+    # Extraer año, mes y día
+    year = year(date),
+    month = month(date),
+    day = day(date)
+  ) %>%
+  # Reordenar columnas para que las fechas estén al inicio
+  select( month, day, year, everything(), -date)
+
+obs_tmin <- read.csv("obs_tmin_imput.csv", check.names = F) %>% select(all_of(stations)) %>%
+  mutate(
+    # Crear secuencia de fechas
+    date = seq.Date(from = ymd("1970-01-01"), 
+                    to = ymd("2000-12-31"), 
+                    by = "day"),
+    # Extraer año, mes y día
+    year = year(date),
+    month = month(date),
+    day = day(date)
+  ) %>%
+  # Reordenar columnas para que las fechas estén al inicio
+  select(year, month, day, everything(), -date)
+
+#Por ahora, para generar la precipitación no consideraremos variables exógenas
+
+
+#Periodo de calibración
+year_max <- 2000
+year_min <- 1970
+origin <- paste(year_min,1,1,sep="-")
+
+#Periodo de simulación
+year_max_sim <- 2060
+year_min_sim <- 2041
+
+#Establecer el periodo calibración
+period <- obs_prec$year>=year_min & obs_prec$year<=year_max
+
+n_GPCA_iter <- 5
+n_GPCA_iteration_residuals <- 5
+
+#orden de autoregresión
+p_prec <- 6
+
+exogen <- NULL
+exogen_sim <- NULL
+
+#Impresion de matrices
+cat("\nMatriz de precipitación:\n")
+print(PREC_CLIMATE)
+
+cat("\nMatriz de tmax:\n")
+print(TX_CLIMATE)
+
+cat("\nMatriz de tmin:\n")
+print(TN_CLIMATE)
+```
+
+LEER ARCHIVOS CAMBIO CLIMATICO Y GENERAR MATRICES
+
+```{r}
+df_prec_sim <- read.csv("prec_giss_370_61.csv", check.names =  F)
+
+df_tmax_sim <- read.csv("tmax_giss_370_61.csv", check.names = F)
+
+df_tmin_sim <- read.csv("tmin_giss_370_61.csv", check.names = F)
+
+PREC_CLIMATE_SIM <- df_prec_sim %>% 
+  column_to_rownames(var = "mes_num") %>%
+  as.matrix()
+
+PREC_CLIMATE_SIM <- round(PREC_CLIMATE_SIM / c(31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31), 1)
+
+TX_CLIMATE_SIM <- df_tmax_sim %>% 
+  column_to_rownames(var = "mes_num") %>% 
+  as.matrix()
+
+TN_CLIMATE_SIM <- df_tmin_sim %>% 
+  column_to_rownames(var = "mes_num") %>% 
+  as.matrix()
+
+
+
+cat("\nMatriz de precipitación:\n")
+print(PREC_CLIMATE_SIM)
+
+cat("\nMatriz de tmax:\n")
+print(TX_CLIMATE_SIM)
+
+cat("\nMatriz de tmin:\n")
+print(TN_CLIMATE_SIM)
+```
+
+GENERACION Y ALMACENAMIENTO DE PRECIPITACION
+
+```{r}
+generacion_p <- ComprehensivePrecipitationGenerator(
+  station = stations, 
+  prec_all = obs_prec,
+  year_min = year_min,
+  year_max = year_max,
+  year_max_sim = year_max_sim,
+  year_min_sim = year_min_sim,
+  p = p_prec,
+  n_GPCA_iteration = n_GPCA_iter,
+  n_GPCA_iteration_residuals = n_GPCA_iteration_residuals,
+  exogen = exogen,
+  exogen_sim = exogen_sim,
+  sample = "monthly",
+  mean_climate_prec = PREC_CLIMATE,
+  mean_climate_prec_sim = PREC_CLIMATE_SIM,
+  no_spline = T
+)
+
+prec_mes <- generacion_p$prec_mes
+prec_gen <- generacion_p$prec_gen
+
+results_prec <- list(prec_gen=prec_gen)
+
+
+save(results_prec,file="prec_GISS_370_2061.rda")
+
+print(head(prec_gen))
+```
+
+GENERACION DE TEMPERATURA
+
+```{r}
+exogen <- normalizeGaussian_severalstations(
+  x=prec_mes,
+  data = prec_mes,
+  sample= "monthly",
+  origin_x = origin, 
+  origin_data= origin,
+  step = 0)
+
+exogen_sim <-normalizeGaussian_severalstations(
+  x=prec_gen,
+  data=prec_gen,
+  sample="monthly",
+  origin_x=origin,
+  origin_data=origin,
+  step=0)
+
+generacion_temp <-ComprehensiveTemperatureGenerator (
+  station = stations,
+  Tx_all=obs_tmax,
+  Tn_all=obs_tmin,
+  year_min =year_min,
+  year_max=year_max,
+  year_max_sim = year_max_sim,
+  year_min_sim = year_min_sim,
+  p=p_prec,
+  n_GPCA_iteration=n_GPCA_iter,
+  n_GPCA_iteration_residuals=n_GPCA_iteration_residuals,
+  exogen = exogen,
+  exogen_sim=exogen_sim,
+  sample="monthly",
+  mean_climate_Tn=TN_CLIMATE,
+  mean_climate_Tx=TX_CLIMATE,
+  mean_climate_Tn_sim = TN_CLIMATE_SIM,
+  mean_climate_Tx_sim = TX_CLIMATE_SIM)
+
+
+tmax_gen <- generacion_temp$output$Tx_gen
+
+tmin_gen <- generacion_temp$output$Tn_gen
+
+results_temp <- list(tmax_gen=tmax_gen,
+					 tmin_gen=tmin_gen)
+
+save(results_temp,file="temp_GISS_370_2061.rda")
+
+print(head(tmax_gen))
+print(head(tmin_gen))
+```
+
+
+GENERACION DEL MASTER
+
+```{r}
+master <- list(prec_gen = prec_gen,
+               tmax_gen = tmax_gen,
+               tmin_gen = tmin_gen)
+
+save(master, file="master_giss_370_61.rda")
+```
+
+
+GISS 585 2041
+
+
+entrada base
+
+```{r}
+#establecer el seed
+set.seed(12345)
+select <- dplyr::select
+
+#
+datos <- read.csv("full_base_scenario.csv")
+
+stations <- c("15010", "15014", "15089", "15126", "15201", "15203", "15367")
+
+# Función para crear dataframes por parámetro
+crear_df_param <- function(df, parametro) {
+  df %>%
+    filter(param == parametro) %>%
+    select(-param) %>%
+    pivot_wider(
+      names_from = Name,
+      values_from = valor,
+      values_fill = NA  # Llena con NA los valores faltantes
+    ) %>%
+    arrange(mes_num)  # Ordena por mes_num
+}
+
+# Crear los tres dataframes
+df_prec <- crear_df_param(datos, "prec")
+df_tmax <- crear_df_param(datos, "tmax")
+df_tmin <- crear_df_param(datos, "tmin")
+
+#matrices base
+PREC_CLIMATE <- df_prec %>% 
+  column_to_rownames(var = "mes_num") %>% 
+  as.matrix()
+PREC_CLIMATE <- round(PREC_CLIMATE / c(31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31), 1)
+
+TX_CLIMATE <- df_tmax %>% 
+  column_to_rownames(var = "mes_num") %>% 
+  as.matrix()
+
+TN_CLIMATE <- df_tmin %>% 
+  column_to_rownames(var = "mes_num") %>% 
+  as.matrix()
+
+#datos base
+#Carga de datos
+
+obs_prec <- read.csv("obs_pre_imput.csv", check.names = FALSE) %>%
+  select(all_of(stations)) %>%
+  mutate(
+    # Crear secuencia de fechas
+    date = seq.Date(from = ymd("1970-01-01"), 
+                    to = ymd("2000-12-31"), 
+                    by = "day"),
+    # Extraer año, mes y día
+    year = year(date),
+    month = month(date),
+    day = day(date)
+  ) %>%
+  # Reordenar columnas para que las fechas estén al inicio
+  select( month, day, year, everything(), -date)
+
+obs_tmax <- read.csv("obs_tmax_imput.csv", check.names = F) %>% select(all_of(stations)) %>%
+  mutate(
+    # Crear secuencia de fechas
+    date = seq.Date(from = ymd("1970-01-01"), 
+                    to = ymd("2000-12-31"), 
+                    by = "day"),
+    # Extraer año, mes y día
+    year = year(date),
+    month = month(date),
+    day = day(date)
+  ) %>%
+  # Reordenar columnas para que las fechas estén al inicio
+  select( month, day, year, everything(), -date)
+
+obs_tmin <- read.csv("obs_tmin_imput.csv", check.names = F) %>% select(all_of(stations)) %>%
+  mutate(
+    # Crear secuencia de fechas
+    date = seq.Date(from = ymd("1970-01-01"), 
+                    to = ymd("2000-12-31"), 
+                    by = "day"),
+    # Extraer año, mes y día
+    year = year(date),
+    month = month(date),
+    day = day(date)
+  ) %>%
+  # Reordenar columnas para que las fechas estén al inicio
+  select(year, month, day, everything(), -date)
+
+#Por ahora, para generar la precipitación no consideraremos variables exógenas
+
+
+#Periodo de calibración
+year_max <- 2000
+year_min <- 1970
+origin <- paste(year_min,1,1,sep="-")
+
+#Periodo de simulación
+year_max_sim <- 2060
+year_min_sim <- 2041
+
+#Establecer el periodo calibración
+period <- obs_prec$year>=year_min & obs_prec$year<=year_max
+
+n_GPCA_iter <- 5
+n_GPCA_iteration_residuals <- 5
+
+#orden de autoregresión
+p_prec <- 6
+
+exogen <- NULL
+exogen_sim <- NULL
+
+#Impresion de matrices
+cat("\nMatriz de precipitación:\n")
+print(PREC_CLIMATE)
+
+cat("\nMatriz de tmax:\n")
+print(TX_CLIMATE)
+
+cat("\nMatriz de tmin:\n")
+print(TN_CLIMATE)
+```
+
+LEER ARCHIVOS CAMBIO CLIMATICO Y GENERAR MATRICES
+
+```{r}
+df_prec_sim <- read.csv("prec_giss_585_41.csv", check.names =  F)
+
+df_tmax_sim <- read.csv("tmax_giss_585_41.csv", check.names = F)
+
+df_tmin_sim <- read.csv("tmin_giss_585_41.csv", check.names = F)
+
+PREC_CLIMATE_SIM <- df_prec_sim %>% 
+  column_to_rownames(var = "mes_num") %>%
+  as.matrix()
+
+PREC_CLIMATE_SIM <- round(PREC_CLIMATE_SIM / c(31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31), 1)
+
+TX_CLIMATE_SIM <- df_tmax_sim %>% 
+  column_to_rownames(var = "mes_num") %>% 
+  as.matrix()
+
+TN_CLIMATE_SIM <- df_tmin_sim %>% 
+  column_to_rownames(var = "mes_num") %>% 
+  as.matrix()
+
+
+
+cat("\nMatriz de precipitación:\n")
+print(PREC_CLIMATE_SIM)
+
+cat("\nMatriz de tmax:\n")
+print(TX_CLIMATE_SIM)
+
+cat("\nMatriz de tmin:\n")
+print(TN_CLIMATE_SIM)
+```
+
+GENERACION Y ALMACENAMIENTO DE PRECIPITACION
+
+```{r}
+generacion_p <- ComprehensivePrecipitationGenerator(
+  station = stations, 
+  prec_all = obs_prec,
+  year_min = year_min,
+  year_max = year_max,
+  year_max_sim = year_max_sim,
+  year_min_sim = year_min_sim,
+  p = p_prec,
+  n_GPCA_iteration = n_GPCA_iter,
+  n_GPCA_iteration_residuals = n_GPCA_iteration_residuals,
+  exogen = exogen,
+  exogen_sim = exogen_sim,
+  sample = "monthly",
+  mean_climate_prec = PREC_CLIMATE,
+  mean_climate_prec_sim = PREC_CLIMATE_SIM,
+  no_spline = T
+)
+
+prec_mes <- generacion_p$prec_mes
+prec_gen <- generacion_p$prec_gen
+
+results_prec <- list(prec_gen=prec_gen)
+
+
+save(results_prec,file="prec_GISS_585_2041.rda")
+
+print(head(prec_gen))
+```
+
+GENERACION DE TEMPERATURA
+
+```{r}
+exogen <- normalizeGaussian_severalstations(
+  x=prec_mes,
+  data = prec_mes,
+  sample= "monthly",
+  origin_x = origin, 
+  origin_data= origin,
+  step = 0)
+
+exogen_sim <-normalizeGaussian_severalstations(
+  x=prec_gen,
+  data=prec_gen,
+  sample="monthly",
+  origin_x=origin,
+  origin_data=origin,
+  step=0)
+
+generacion_temp <-ComprehensiveTemperatureGenerator (
+  station = stations,
+  Tx_all=obs_tmax,
+  Tn_all=obs_tmin,
+  year_min =year_min,
+  year_max=year_max,
+  year_max_sim = year_max_sim,
+  year_min_sim = year_min_sim,
+  p=p_prec,
+  n_GPCA_iteration=n_GPCA_iter,
+  n_GPCA_iteration_residuals=n_GPCA_iteration_residuals,
+  exogen = exogen,
+  exogen_sim=exogen_sim,
+  sample="monthly",
+  mean_climate_Tn=TN_CLIMATE,
+  mean_climate_Tx=TX_CLIMATE,
+  mean_climate_Tn_sim = TN_CLIMATE_SIM,
+  mean_climate_Tx_sim = TX_CLIMATE_SIM)
+
+
+tmax_gen <- generacion_temp$output$Tx_gen
+
+tmin_gen <- generacion_temp$output$Tn_gen
+
+results_temp <- list(tmax_gen=tmax_gen,
+					 tmin_gen=tmin_gen)
+
+save(results_temp,file="temp_GISS_585_2041.rda")
+
+print(head(tmax_gen))
+print(head(tmin_gen))
+```
+
+
+GENERACION DEL MASTER
+
+```{r}
+master <- list(prec_gen = prec_gen,
+               tmax_gen = tmax_gen,
+               tmin_gen = tmin_gen)
+
+save(master, file="master_giss_585_41.rda")
+```
+
+
+GISS 585 61
+
+entrada base
+
+```{r}
+#establecer el seed
+set.seed(12345)
+select <- dplyr::select
+
+#
+datos <- read.csv("full_base_scenario.csv")
+
+stations <- c("15010", "15014", "15089", "15126", "15201", "15203", "15367")
+
+# Función para crear dataframes por parámetro
+crear_df_param <- function(df, parametro) {
+  df %>%
+    filter(param == parametro) %>%
+    select(-param) %>%
+    pivot_wider(
+      names_from = Name,
+      values_from = valor,
+      values_fill = NA  # Llena con NA los valores faltantes
+    ) %>%
+    arrange(mes_num)  # Ordena por mes_num
+}
+
+# Crear los tres dataframes
+df_prec <- crear_df_param(datos, "prec")
+df_tmax <- crear_df_param(datos, "tmax")
+df_tmin <- crear_df_param(datos, "tmin")
+
+#matrices base
+PREC_CLIMATE <- df_prec %>% 
+  column_to_rownames(var = "mes_num") %>% 
+  as.matrix()
+PREC_CLIMATE <- round(PREC_CLIMATE / c(31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31), 1)
+
+TX_CLIMATE <- df_tmax %>% 
+  column_to_rownames(var = "mes_num") %>% 
+  as.matrix()
+
+TN_CLIMATE <- df_tmin %>% 
+  column_to_rownames(var = "mes_num") %>% 
+  as.matrix()
+
+#datos base
+#Carga de datos
+
+obs_prec <- read.csv("obs_pre_imput.csv", check.names = FALSE) %>%
+  select(all_of(stations)) %>%
+  mutate(
+    # Crear secuencia de fechas
+    date = seq.Date(from = ymd("1970-01-01"), 
+                    to = ymd("2000-12-31"), 
+                    by = "day"),
+    # Extraer año, mes y día
+    year = year(date),
+    month = month(date),
+    day = day(date)
+  ) %>%
+  # Reordenar columnas para que las fechas estén al inicio
+  select( month, day, year, everything(), -date)
+
+obs_tmax <- read.csv("obs_tmax_imput.csv", check.names = F) %>% select(all_of(stations)) %>%
+  mutate(
+    # Crear secuencia de fechas
+    date = seq.Date(from = ymd("1970-01-01"), 
+                    to = ymd("2000-12-31"), 
+                    by = "day"),
+    # Extraer año, mes y día
+    year = year(date),
+    month = month(date),
+    day = day(date)
+  ) %>%
+  # Reordenar columnas para que las fechas estén al inicio
+  select( month, day, year, everything(), -date)
+
+obs_tmin <- read.csv("obs_tmin_imput.csv", check.names = F) %>% select(all_of(stations)) %>%
+  mutate(
+    # Crear secuencia de fechas
+    date = seq.Date(from = ymd("1970-01-01"), 
+                    to = ymd("2000-12-31"), 
+                    by = "day"),
+    # Extraer año, mes y día
+    year = year(date),
+    month = month(date),
+    day = day(date)
+  ) %>%
+  # Reordenar columnas para que las fechas estén al inicio
+  select(year, month, day, everything(), -date)
+
+#Por ahora, para generar la precipitación no consideraremos variables exógenas
+
+
+#Periodo de calibración
+year_max <- 2000
+year_min <- 1970
+origin <- paste(year_min,1,1,sep="-")
+
+#Periodo de simulación
+year_max_sim <- 2060
+year_min_sim <- 2041
+
+#Establecer el periodo calibración
+period <- obs_prec$year>=year_min & obs_prec$year<=year_max
+
+n_GPCA_iter <- 5
+n_GPCA_iteration_residuals <- 5
+
+#orden de autoregresión
+p_prec <- 6
+
+exogen <- NULL
+exogen_sim <- NULL
+
+#Impresion de matrices
+cat("\nMatriz de precipitación:\n")
+print(PREC_CLIMATE)
+
+cat("\nMatriz de tmax:\n")
+print(TX_CLIMATE)
+
+cat("\nMatriz de tmin:\n")
+print(TN_CLIMATE)
+```
+
+LEER ARCHIVOS CAMBIO CLIMATICO Y GENERAR MATRICES
+
+```{r}
+df_prec_sim <- read.csv("prec_giss_585_61.csv", check.names =  F)
+
+df_tmax_sim <- read.csv("tmax_giss_585_61.csv", check.names = F)
+
+df_tmin_sim <- read.csv("tmin_giss_585_61.csv", check.names = F)
+
+PREC_CLIMATE_SIM <- df_prec_sim %>% 
+  column_to_rownames(var = "mes_num") %>%
+  as.matrix()
+
+PREC_CLIMATE_SIM <- round(PREC_CLIMATE_SIM / c(31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31), 1)
+
+TX_CLIMATE_SIM <- df_tmax_sim %>% 
+  column_to_rownames(var = "mes_num") %>% 
+  as.matrix()
+
+TN_CLIMATE_SIM <- df_tmin_sim %>% 
+  column_to_rownames(var = "mes_num") %>% 
+  as.matrix()
+
+
+
+cat("\nMatriz de precipitación:\n")
+print(PREC_CLIMATE_SIM)
+
+cat("\nMatriz de tmax:\n")
+print(TX_CLIMATE_SIM)
+
+cat("\nMatriz de tmin:\n")
+print(TN_CLIMATE_SIM)
+```
+
+GENERACION Y ALMACENAMIENTO DE PRECIPITACION
+
+```{r}
+generacion_p <- ComprehensivePrecipitationGenerator(
+  station = stations, 
+  prec_all = obs_prec,
+  year_min = year_min,
+  year_max = year_max,
+  year_max_sim = year_max_sim,
+  year_min_sim = year_min_sim,
+  p = p_prec,
+  n_GPCA_iteration = n_GPCA_iter,
+  n_GPCA_iteration_residuals = n_GPCA_iteration_residuals,
+  exogen = exogen,
+  exogen_sim = exogen_sim,
+  sample = "monthly",
+  mean_climate_prec = PREC_CLIMATE,
+  mean_climate_prec_sim = PREC_CLIMATE_SIM,
+  no_spline = T
+)
+
+prec_mes <- generacion_p$prec_mes
+prec_gen <- generacion_p$prec_gen
+
+results_prec <- list(prec_gen=prec_gen)
+
+
+save(results_prec,file="prec_GISS_585_2061.rda")
+
+print(head(prec_gen))
+```
+
+GENERACION DE TEMPERATURA
+
+```{r}
+exogen <- normalizeGaussian_severalstations(
+  x=prec_mes,
+  data = prec_mes,
+  sample= "monthly",
+  origin_x = origin, 
+  origin_data= origin,
+  step = 0)
+
+exogen_sim <-normalizeGaussian_severalstations(
+  x=prec_gen,
+  data=prec_gen,
+  sample="monthly",
+  origin_x=origin,
+  origin_data=origin,
+  step=0)
+
+generacion_temp <-ComprehensiveTemperatureGenerator (
+  station = stations,
+  Tx_all=obs_tmax,
+  Tn_all=obs_tmin,
+  year_min =year_min,
+  year_max=year_max,
+  year_max_sim = year_max_sim,
+  year_min_sim = year_min_sim,
+  p=p_prec,
+  n_GPCA_iteration=n_GPCA_iter,
+  n_GPCA_iteration_residuals=n_GPCA_iteration_residuals,
+  exogen = exogen,
+  exogen_sim=exogen_sim,
+  sample="monthly",
+  mean_climate_Tn=TN_CLIMATE,
+  mean_climate_Tx=TX_CLIMATE,
+  mean_climate_Tn_sim = TN_CLIMATE_SIM,
+  mean_climate_Tx_sim = TX_CLIMATE_SIM)
+
+
+tmax_gen <- generacion_temp$output$Tx_gen
+
+tmin_gen <- generacion_temp$output$Tn_gen
+
+results_temp <- list(tmax_gen=tmax_gen,
+					 tmin_gen=tmin_gen)
+
+save(results_temp,file="temp_GISS_585_2061.rda")
+
+print(head(tmax_gen))
+print(head(tmin_gen))
+```
+
+
+GENERACION DEL MASTER
+
+```{r}
+master <- list(prec_gen = prec_gen,
+               tmax_gen = tmax_gen,
+               tmin_gen = tmin_gen)
+
+save(master, file="master_giss_585_61.rda")
+```
+
+
+
+
+
+
+
+
+
+
