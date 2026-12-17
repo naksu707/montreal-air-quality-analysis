@@ -91,7 +91,7 @@ The analysis covers the **9 sectors of the current network**, one per open stati
 >
 > The columns `SECTOR_STATION`, `SECTOR_NAME` and `DATA_SOURCE` record the sector each row represents. Details in [`data_preparation.md`](RSQA%20-%20Multi-Polluants%20(en%20continu)/data_preparation.md) (section 4).
 
-![Air quality monitoring stations in Montréal](img/initial_map_mtl.jpg)
+![Air quality monitoring stations in Montréal](img/initial)
 
 *Monitoring stations across the Montréal agglomeration by status: closed (fermé), historically closed (fermé-historique), open (ouvert) and temperature-only (temp).*
 
