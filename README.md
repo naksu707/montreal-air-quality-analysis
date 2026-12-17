@@ -192,6 +192,45 @@ Daily files for each of the 9 sectors (`at_data_<station>.csv`, 2,922 days from 
 
 **2021–2025:** CHIRPS/CHIRTS data for 2021–2025 will not be published until 2027, after this research ends, so they are not used (see *Deliberately excluded*). The join and the model use 2013–2020; the 2021–2025 air-quality data remain part of the exploratory analysis.
 
+## Prediction model
+
+Notebook: [`03_classification_models.ipynb`](Joined%20data%20(air%20quality%20%2B%20atmospheric)/03_classification_models.ipynb). Three models classify each
+sector-day as *Good*, *Acceptable* or *Bad* from the weather, the calendar and the sector (21 inputs, no
+pollutant values). They are trained on 2013–2018 and tested once on **2019–2020**.
+
+![Confusion matrices of the three models on 2019–2020](<Joined%20data%20(air%20quality%20%2B%20atmospheric)/figures/09_confusion_question_a.png>)
+
+*Confusion matrices on 2019–2020. Each row is the real type of day and each column the type the model
+predicted; the diagonal holds the days classified correctly (% of each real class, number of days in brackets).*
+
+| Model | Macro F1 | *Bad* days found | *Acceptable* days found | *Good* days found |
+|---|---|---|---|---|
+| **Logistic regression** | 0.46 | **89%** (63 of 71) | 51% | 71% |
+| Random forest | 0.57 | 63% (45 of 71) | 69% | 77% |
+| Gradient boosting | 0.54 | 17% (12 of 71) | 68% | 83% |
+
+**Why logistic regression.** Random forest has the best overall score (macro F1), but the model is used to
+project polluted days, and the logistic regression was chosen because:
+
+1. **It misses the fewest *Bad* days.** It finds 89% of them, against 63% for random forest and 17% for
+   gradient boosting. *Bad* days are the ones with the largest effect on health, so missing one costs more
+   than a false alarm.
+2. **Its effects change smoothly with temperature.** The future series are about 3 °C warmer than 2013–2020,
+   so some future days are warmer than any training day (maximum up to 40 °C against 36 °C observed; minimum
+   up to 30 °C against 25 °C). The logistic regression continues the trend it learned
+   on those days, while tree models (random forest, gradient boosting) give the same answer as for the warmest
+   day they have seen.
+3. **It is simple and readable:** each input has one coefficient, so the direction of each effect can be
+   checked and explained.
+
+**The cost of this choice** is a large number of false alarms. Of the 512 days it calls *Bad*, only 63 were
+(12%), and it calls *Acceptable* or *Bad* many days that were *Good*. This is why, in the projection, its
+levels are higher than the observed ones and the change against the control is the value to read. For the
+projection it is trained **once per sector** (macro F1 0.48, 79% of the *Bad* days found); see
+[`Joined data (air quality + atmospheric)/README.md`](Joined%20data%20(air%20quality%20%2B%20atmospheric)/README.md), sections 4 and 6.
+
+---
+
 ## Future projection (2041–2060)
 
 How would the share of polluted days change if only the temperature changed? The synthetic daily temperature
