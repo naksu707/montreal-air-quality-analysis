@@ -202,7 +202,8 @@ limitations: [`Joined data (air quality + atmospheric)/README.md`](Joined%20data
 
 **Maps by zone of influence of each station.** Each map shows the share of days predicted above at least one
 WHO guideline. The control 2013–2020 is the baseline: the same models fed with the observed temperatures. The
-four maps share **one colour scale** (yellow → orange → red), so a zone that turns more orange or red gains
+four maps share **one colour scale** (10–50%, yellow → orange → red), the same as the observed map of the
+exploratory analysis, so a zone that turns more orange or red gains
 polluted days. In the scenario maps the change against the control is written in brackets. The models predict
 more polluted days than really happen, so the change, not the level, is the value to read. Maps and script in
 [`maps/`](maps/).

@@ -49,8 +49,8 @@ FUTURE = REPO / "Joined data (air quality + atmospheric)" / "future_exceedance_b
 
 SCENARIOS = {"SSP2-4.5": "ssp245", "SSP3-7.0": "ssp370", "SSP5-8.5": "ssp585"}
 CMAP = LinearSegmentedColormap.from_list("yellow_orange_red", ["#FFE94D", "#FF9A1F", "#FF1A1A"])
-SCALE = (32.0, 48.0)          # common colour scale for the four maps, % of days
-TICKS = list(range(32, 49, 2))
+SCALE = (10.0, 50.0)          # common colour scale for all the zone maps (also figure 12 of notebook 03), % of days
+TICKS = list(range(10, 51, 5))
 TEXT = "#1F3B2A"
 
 # Label position (offset in degrees) and alignment for each station number
@@ -162,7 +162,7 @@ def main() -> None:
     draw(t["PCT_ABOVE_GUIDELINE"].to_dict(),
          {s: f"{r.PCT_ABOVE_GUIDELINE:.0f}% above · {r.PCT_BAD:.1f}% Bad" for s, r in t.iterrows()},
          "Predicted share of days above a WHO guideline · Control 2013–2020",
-         "% of days predicted above at least one WHO guideline (same scale in the four maps)",
+         "% of days predicted above at least one WHO guideline (same scale, 10–50%, in all the zone maps)",
          "exceedance_zones_control_2013_2020", zones, rows, boundaries)
 
     # Scenarios 2041-2060
