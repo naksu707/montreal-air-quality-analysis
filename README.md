@@ -192,6 +192,39 @@ Daily files for each of the 9 sectors (`at_data_<station>.csv`, 2,922 days from 
 
 **2021–2025:** CHIRPS/CHIRTS data for 2021–2025 will not be published until 2027, after this research ends, so they are not used (see *Deliberately excluded*). The join and the model use 2013–2020; the 2021–2025 air-quality data remain part of the exploratory analysis.
 
+## Future projection (2041–2060)
+
+How would the share of polluted days change if only the temperature changed? The synthetic daily temperature
+series of three climate scenarios (WorldClim CMIP6, GISS-E2-1-G, RMAWGEN generator; SSP2-4.5, SSP3-7.0 and
+SSP5-8.5) are combined with the rest of the weather of 2013–2020 (10 realizations), and **one logistic
+regression per sector** predicts the type of each day. Emissions are kept as in 2013–2020. Method and
+limitations: [`Joined data (air quality + atmospheric)/README.md`](Joined%20data%20(air%20quality%20%2B%20atmospheric)/README.md), section 6.
+
+**Maps by zone of influence of each station.** The observed map shows the real share of days above at least
+one WHO guideline in 2013–2025. The scenario maps show the share predicted for 2041–2060 and, in brackets, the
+change against the model's control 2013–2020; the models predict more polluted days than really happen, so the
+change is the value to read. Maps and script in [`maps/`](maps/).
+
+| Observed 2013–2025 | SSP2-4.5 · 2041–2060 |
+|---|---|
+| ![Observed exceedance by zone](maps/exceedance_zones_observed_2013_2025.png) | ![SSP2-4.5 exceedance by zone](maps/exceedance_zones_ssp245_2041_2060.png) |
+| **SSP3-7.0 · 2041–2060** | **SSP5-8.5 · 2041–2060** |
+| ![SSP3-7.0 exceedance by zone](maps/exceedance_zones_ssp370_2041_2060.png) | ![SSP5-8.5 exceedance by zone](maps/exceedance_zones_ssp585_2041_2060.png) |
+
+*All zones except Saint-Dominique gain days above a guideline (+0.8 to +4.8 points); the largest rise is in
+Sainte-Anne-de-Bellevue and Anjou. The three scenarios draw almost the same map.*
+
+**Calendar of days above a WHO guideline, by scenario** (all sectors, mean of 10 realizations):
+
+![Calendar SSP2-4.5](<Joined%20data%20(air%20quality%20%2B%20atmospheric)/figures/23_calendar_ssp245.png>)
+
+![Calendar SSP3-7.0](<Joined%20data%20(air%20quality%20%2B%20atmospheric)/figures/24_calendar_ssp370.png>)
+
+![Calendar SSP5-8.5](<Joined%20data%20(air%20quality%20%2B%20atmospheric)/figures/25_calendar_ssp585.png>)
+
+*December to March stay the months with most days above a guideline and July to September the cleanest; against
+the control, the largest increases are in March and April.*
+
 ---
 
 ## Repository structure
@@ -219,10 +252,16 @@ montreal-air-quality-analysis/
 │   ├── figures/                             # Charts from step 4
 │   ├── air_quality_atmospheric_daily.csv    # Joined dataset ← input for the model
 │   ├── join_report.csv                      # Rows per sector and station
+│   ├── 03_classification_models.ipynb       # Step 5: classification models
+│   ├── 04_future_projection.ipynb           # Test: temperature-only projection
+│   ├── 05_build_future_battery.py           # Synthetic data battery 2041–2060
+│   ├── 05_future_projection_full_model.ipynb  # Projection with one model per sector
 │   └── README.md                            # Join decisions, dictionary and findings
 ├── docs/                                 # Reference papers and reports
 ├── img/                                  # Maps used in this README
-└── maps/                                 # Maps in PDF
+└── maps/                                 # Maps in PDF and PNG
+    ├── make_maps.py                      # Exceedance maps by zone (observed and scenarios)
+    └── zones/                            # Zone of influence of each station (shapefile)
 ```
 
 ---

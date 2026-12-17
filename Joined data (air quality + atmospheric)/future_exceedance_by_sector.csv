@@ -1,0 +1,37 @@
+PERIOD,SECTOR_STATION,SECTOR_NAME,PCT_ABOVE_GUIDELINE,PCT_BAD,CHANGE_VS_CONTROL
+Control 2013–2020,3,Saint-Jean-Baptiste,33.77,6.38,0.00
+Control 2013–2020,6,Anjou,36.81,10.78,0.00
+Control 2013–2020,17,Caserne 17,36.33,5.88,0.00
+Control 2013–2020,31,Saint-Dominique,46.46,14.42,0.00
+Control 2013–2020,33,Autoroute 13,38.35,11.27,0.00
+Control 2013–2020,55,Rivière-des-Prairies,34.22,10.44,0.00
+Control 2013–2020,80,Saint-Joseph,39.91,11.81,0.00
+Control 2013–2020,99,Sainte-Anne-de-Bellevue,34.06,3.11,0.00
+Control 2013–2020,103,York/Roberval,41.31,12.54,0.00
+SSP2-4.5,3,Saint-Jean-Baptiste,37.16,6.22,3.39
+SSP2-4.5,6,Anjou,40.39,11.14,3.58
+SSP2-4.5,17,Caserne 17,38.95,5.60,2.62
+SSP2-4.5,31,Saint-Dominique,46.41,15.45,-0.05
+SSP2-4.5,33,Autoroute 13,41.32,12.56,2.97
+SSP2-4.5,55,Rivière-des-Prairies,36.65,13.32,2.43
+SSP2-4.5,80,Saint-Joseph,42.51,11.91,2.59
+SSP2-4.5,99,Sainte-Anne-de-Bellevue,38.89,2.32,4.83
+SSP2-4.5,103,York/Roberval,42.38,12.49,1.06
+SSP3-7.0,3,Saint-Jean-Baptiste,36.90,6.18,3.13
+SSP3-7.0,6,Anjou,40.09,10.96,3.28
+SSP3-7.0,17,Caserne 17,38.60,5.53,2.27
+SSP3-7.0,31,Saint-Dominique,46.21,15.25,-0.25
+SSP3-7.0,33,Autoroute 13,40.98,12.27,2.63
+SSP3-7.0,55,Rivière-des-Prairies,36.27,12.98,2.06
+SSP3-7.0,80,Saint-Joseph,42.18,11.55,2.27
+SSP3-7.0,99,Sainte-Anne-de-Bellevue,38.67,2.31,4.61
+SSP3-7.0,103,York/Roberval,42.20,12.32,0.88
+SSP5-8.5,3,Saint-Jean-Baptiste,36.84,6.12,3.08
+SSP5-8.5,6,Anjou,40.00,10.89,3.20
+SSP5-8.5,17,Caserne 17,38.49,5.48,2.16
+SSP5-8.5,31,Saint-Dominique,46.09,15.16,-0.38
+SSP5-8.5,33,Autoroute 13,40.89,12.17,2.54
+SSP5-8.5,55,Rivière-des-Prairies,36.17,12.88,1.95
+SSP5-8.5,80,Saint-Joseph,42.16,11.43,2.25
+SSP5-8.5,99,Sainte-Anne-de-Bellevue,38.72,2.30,4.66
+SSP5-8.5,103,York/Roberval,42.06,12.25,0.75
