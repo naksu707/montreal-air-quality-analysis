@@ -15,11 +15,11 @@
 </div>
 
 > [!NOTE]
-> **Status: in progress 🚧** · Air-quality data ✅ built and cleaned · Exploratory analysis ✅ done · Atmospheric data ✅ 2013–2020 received and joined · Prediction model ⏳ next · CityLayers heatmap ⏳ planned
+> **Status: in progress** · Air-quality data built and cleaned · Exploratory analysis done · Atmospheric data 2013–2020 received and joined · Prediction model next · CityLayers heatmap planned
 
 ---
 
-## 💡 About
+## About
 
 How often does Montréal breathe clean air, which pollutant is responsible when it does not, and can the weather tell us in advance?
 
@@ -27,20 +27,20 @@ This project builds a **clean daily air-quality dataset** from the city's monito
 
 ---
 
-## 🔄 Workflow
+## Workflow
 
 | # | Stage | Output | Status |
 |---|---|---|---|
-| 1 | **Build** the daily dataset from 13 yearly hourly files | `rsqa_daily_air_quality.csv` | ✅ Done |
-| 2 | **Review and clean** the daily data | `rsqa_daily_clean.csv` + quality log | ✅ Done |
-| 3 | **Explore** the daily data visually (*The Graphic Continuum*) | 12 figures + findings | ✅ Done |
-| 4 | **Join** air quality with atmospheric variables (2013–2020) and explore their relationship | `air_quality_atmospheric_daily.csv` + 8 figures | ✅ Done |
-| 5 | **Model**: classify days as Bon / Acceptable / Mauvais | Trained model + evaluation | ⏳ Next |
-| 6 | **Visualize**: predictions and heatmap in CityLayers | Map layers | ⏳ Planned |
+| 1 | **Build** the daily dataset from 13 yearly hourly files | `rsqa_daily_air_quality.csv` | Done |
+| 2 | **Review and clean** the daily data | `rsqa_daily_clean.csv` + quality log | Done |
+| 3 | **Explore** the daily data visually (*The Graphic Continuum*) | 12 figures + findings | Done |
+| 4 | **Join** air quality with atmospheric variables (2013–2020) and explore their relationship | `air_quality_atmospheric_daily.csv` + 8 figures | Done |
+| 5 | **Model**: classify days as Good / Acceptable / Bad | Trained model + evaluation | Next |
+| 6 | **Visualize**: predictions and heatmap in CityLayers | Map layers | Planned |
 
 ---
 
-## 📊 Data
+## Data
 
 ### Air quality: RSQA (Réseau de surveillance de la qualité de l'air)
 
@@ -67,7 +67,7 @@ This project builds a **clean daily air-quality dataset** from the city's monito
 
 ---
 
-## 📍 Monitoring network
+## Monitoring network
 
 The analysis covers the **9 sectors of the current network**, one per open station, and the sector boundaries are not changed. Only the open stations define the sectors because the model is meant to support decisions with the data that will keep being published. Temporary stations were excluded because they move between sites.
 
@@ -101,7 +101,7 @@ The analysis covers the **9 sectors of the current network**, one per open stati
 
 ---
 
-## 🧹 Data preparation
+## Data preparation
 
 Full details, decisions and column dictionary: **[`data_preparation.md`](RSQA%20-%20Multi-Polluants%20(en%20continu)/data_preparation.md)**.
 
@@ -121,7 +121,7 @@ Full details, decisions and column dictionary: **[`data_preparation.md`](RSQA%20
 
 ---
 
-## 🏷️ Day classification
+## Day classification
 
 Each station-day is classified against the **WHO 2021 Air Quality Guidelines**:
 
@@ -135,20 +135,20 @@ Each station-day is classified against the **WHO 2021 Air Quality Guidelines**:
 
 | Class | Rule | Station-days | Share |
 |---|---|---|---|
-| **Bon** | index ≤ 100 | 32,023 | 78.8% |
+| **Good** | index ≤ 100 | 32,023 | 78.8% |
 | **Acceptable** | 100 < index ≤ 200 | 8,012 | 19.7% |
-| **Mauvais** | index > 200 | 600 | 1.5% |
+| **Bad** | index > 200 | 600 | 1.5% |
 
 **What the data shows**
-- **O₃** is the dominant pollutant on most days but never drives a *Mauvais* day; *Mauvais* days come from **NO₂** (372) and **PM2.5** (228).
-- The share of *Bon* days rose from about 66–81% (2013–2018) to about 80–83% (from 2019). Part of the low early share comes from the predecessor station 61.
-- *Mauvais* days peak in **2025** (network-wide PM2.5 episodes) and in **2013–2015**.
+- **O₃** is the dominant pollutant on most days but never drives a *Bad* day; *Bad* days come from **NO₂** (372) and **PM2.5** (228).
+- The share of *Good* days rose from about 66–81% (2013–2018) to about 80–83% (from 2019). Part of the low early share comes from the predecessor station 61.
+- *Bad* days peak in **2025** (network-wide PM2.5 episodes) and in **2013–2015**.
 
-**Regulatory context:** Québec's **IQA** (MELCCFP) uses per-pollutant sub-indices with categories *Bon*, *Acceptable* and *Mauvais*, and Canada's **AQHI** combines the three pollutants (Québec uses Info-Smog instead). The project follows the stricter WHO 2021 guidelines and keeps the IQA category names.
+**Regulatory context:** Québec's **IQA** (MELCCFP) uses per-pollutant sub-indices with categories *Bon*, *Acceptable* and *Mauvais*, and Canada's **AQHI** combines the three pollutants (Québec uses Info-Smog instead). The project follows the stricter WHO 2021 guidelines and keeps the three IQA categories, in English: *Good* (*Bon*), *Acceptable* and *Bad* (*Mauvais*).
 
 ---
 
-## 🔎 Exploratory analysis
+## Exploratory analysis
 
 Notebook: **[`03_exploratory_analysis.ipynb`](RSQA%20-%20Multi-Polluants%20(en%20continu)/03_exploratory_analysis.ipynb)** · figures in [`figures/`](RSQA%20-%20Multi-Polluants%20(en%20continu)/figures/).
 
@@ -162,7 +162,7 @@ Each chart was chosen with ***The Graphic Continuum*** (Schwabish & Ribecca), wh
 | Time — week | NO₂ is ≈ 40% lower on Sundays than mid-week: a traffic signature. |
 | Time — calendar | Exceedances shifted from winter (NO₂) to summer (wildfire smoke) from 2023. |
 | Comparing categories | Central sectors and Autoroute 13 exceed a guideline on ≈ 1 day in 4–5; the west end on ≈ 1 in 8. Saint-Dominique reaches 34% because of its predecessor years (station 61). |
-| Part-to-whole | *Mauvais* days come from NO₂ in winter and from PM2.5 in summer, never from O₃. |
+| Part-to-whole | *Bad* days come from NO₂ in winter and from PM2.5 in summer, never from O₃. |
 | Relationship | Pollutant relationships change sign between winter and summer. |
 | Geospatial | Air quality is worst near traffic (centre, east and Autoroute 13) and best at the west end and north. |
 
@@ -176,13 +176,13 @@ Each chart was chosen with ***The Graphic Continuum*** (Schwabish & Ribecca), wh
 
 ---
 
-## 🌦️ Atmospheric data
+## Atmospheric data
 
 Daily files for each of the 9 sectors (`at_data_<station>.csv`, 2,922 days from 2013 to 2020) with:
 
 `TMAX`, `TMIN`, `PREC`, solar radiation (`ALLSKY_SFC_SW_DWN`), UV (`ALLSKY_SFC_UVA`, `ALLSKY_SFC_UVB`, `ALLSKY_SFC_UV_INDEX`), relative humidity (`RH2M`), surface pressure (`PS`), wind speed range (`WS2M_RANGE`, `WS10M_RANGE`) and wind direction (`WD2M`, `WD10M`).
 
-**Joining with air quality:** by `DATE` and `SECTOR_STATION`. Each sector file also goes with its predecessor rows, and the Autoroute 13 file (`at_data_autoroute13.csv`) goes with the rows of station 66, 2.1 km away. The joined dataset and its exploratory analysis are in [`Joined data (air quality + atmospheric)/`](Joined%20data%20(air%20quality%20%2B%20atmospheric)/README.md): **24,286 sector-days** from 2013 to 2020. Main findings: O₃ follows sun and heat, NO₂ follows cold, humid and calm days, and the share of *Bon* days has a U shape with temperature.
+**Joining with air quality:** by `DATE` and `SECTOR_STATION`. Each sector file also goes with its predecessor rows, and the Autoroute 13 file (`at_data_autoroute13.csv`) goes with the rows of station 66, 2.1 km away. The joined dataset and its exploratory analysis are in [`Joined data (air quality + atmospheric)/`](Joined%20data%20(air%20quality%20%2B%20atmospheric)/README.md): **24,286 sector-days** from 2013 to 2020. Main findings: O₃ follows sun and heat, NO₂ follows cold, humid and calm days, and the share of *Good* days has a U shape with temperature.
 
 **Known limitations**
 - **Coarse resolution:** all stations fall in one NASA POWER grid cell, so those variables are identical for every station. Only temperature and precipitation differ.
@@ -194,7 +194,7 @@ Daily files for each of the 9 sectors (`at_data_<station>.csv`, 2,922 days from 
 
 ---
 
-## 📁 Repository structure
+## Repository structure
 
 ```text
 montreal-air-quality-analysis/
@@ -227,7 +227,7 @@ montreal-air-quality-analysis/
 
 ---
 
-## ▶️ Reproduce
+## Reproduce
 
 ```bash
 cd "RSQA - Multi-Polluants (en continu)"
@@ -245,7 +245,7 @@ and run `02_exploratory_analysis.ipynb` in that folder. Requires Python 3 with p
 
 ---
 
-## 📚 References
+## References
 
 The methodological framework draws on the documents in [`docs/`](docs/), including:
 
@@ -257,7 +257,7 @@ The methodological framework draws on the documents in [`docs/`](docs/), includi
 
 ---
 
-## 🗺️ Roadmap
+## Roadmap
 
 - [x] Station selection and monitoring network maps
 - [x] Daily air-quality dataset 2013–2025
@@ -271,7 +271,7 @@ The methodological framework draws on the documents in [`docs/`](docs/), includi
 
 ---
 
-## 🤝 Acknowledgements
+## Acknowledgements
 
 Developed in collaboration with **Concordia University** and the **Next-Generation Cities Institute (NGCI)**, Montréal.
 

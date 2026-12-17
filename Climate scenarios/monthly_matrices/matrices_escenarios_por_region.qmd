@@ -1,0 +1,243 @@
+---
+title: "Matrices mensuales de tmax y tmin por región y escenario"
+subtitle: "Escenarios SSP2-4.5 (245), SSP3-7.0 (370) y SSP5-8.5 (585)"
+author: "Tu nombre"
+date: today
+lang: es
+format:
+  html:
+    toc: true
+    toc-depth: 2
+    number-sections: true
+    code-tools: true
+    df-print: paged
+    embed-resources: true
+execute:
+  warning: true
+  message: true
+---
+
+## Objetivo
+
+A partir de la tabla de puntos con los valores extraídos de los rásters, este documento genera **6 matrices**, una por combinación de variable y escenario:
+
+|          | 245        | 370        | 585        |
+|----------|------------|------------|------------|
+| **tmax** | `tmax_245` | `tmax_370` | `tmax_585` |
+| **tmin** | `tmin_245` | `tmin_370` | `tmin_585` |
+
+Cada matriz tiene `mes_num` (1 a 12) en la primera columna y después **una columna por región** (columna `nom`). Cada casilla tiene el valor medio de la variable en ese mes, región y escenario. Si una región tiene varios puntos, se promedian. Cada matriz se guarda en su propio CSV: `tmax_245.csv`, `tmin_585.csv`, etc.
+
+Las columnas de valores tienen la estructura `variable_escenario_mes`. Por ejemplo, `tmax_245_01` es la temperatura máxima del escenario 245 en enero.
+
+## Paquetes
+
+```{r}
+#| label: paquetes
+
+# Paquetes que usa el documento
+paquetes <- c("dplyr", "tidyr")
+
+# Instala solo los que falten
+nuevos <- paquetes[!(paquetes %in% installed.packages()[, "Package"])]
+if (length(nuevos) > 0) install.packages(nuevos)
+
+library(dplyr)  # agrupar, resumir y filtrar tablas
+library(tidyr)  # cambiar tablas de formato ancho a largo y viceversa
+```
+
+## Parámetros
+
+Edita estos valores antes de renderizar.
+
+```{r}
+#| label: parametros
+
+# Archivo con la tabla de puntos (el .csv generado en el script de extracción,
+# o un .txt / .tsv separado por tabuladores). El separador se detecta solo.
+ruta_tabla <- "~/Documents/GitHub/montreal-air-quality-analysis/Climate scenarios/raster_extraction/Escenarios_CMIP6.csv"
+
+# Carpeta donde se guardarán los 6 archivos CSV
+carpeta_salida <- "~/Documents/GitHub/montreal-air-quality-analysis/Climate scenarios/monthly_matrices/"
+
+# Columna que identifica la región
+col_region <- "nom"
+
+# Variables y escenarios que se van a procesar
+variables  <- c("tmax", "tmin")
+escenarios <- c("245", "370", "585")
+```
+
+## Lectura de la tabla
+
+```{r}
+#| label: leer-tabla
+
+# Lee la primera línea para saber si el archivo está separado por
+# tabuladores o por comas (gana el carácter que aparezca más veces)
+primera_linea <- readLines(ruta_tabla, n = 1, warn = FALSE, encoding = "UTF-8")
+n_tab  <- lengths(regmatches(primera_linea, gregexpr("\t", primera_linea)))
+n_coma <- lengths(regmatches(primera_linea, gregexpr(",",  primera_linea)))
+separador <- if (n_tab > n_coma) "\t" else ","
+
+# Lee la tabla completa:
+# - check.names = FALSE conserva los nombres de columna tal como vienen
+# - fileEncoding = "UTF-8" para que los acentos se lean bien
+datos <- read.table(ruta_tabla, header = TRUE, sep = separador,
+                    quote = "\"", dec = ".", check.names = FALSE,
+                    stringsAsFactors = FALSE, fileEncoding = "UTF-8",
+                    comment.char = "")
+
+cat("Separador detectado:", ifelse(separador == "\t", "tabulador", "coma"), "\n")
+cat("Filas:", nrow(datos), " | Columnas:", ncol(datos), "\n")
+```
+
+### Reparación de acentos (si hace falta)
+
+Si los nombres aparecen como `Rivi√®re` en vez de `Rivière`, el archivo se guardó alguna vez con la codificación equivocada (típico al pasar por Excel en Mac). Este bloque lo detecta por el carácter `√` y lo corrige. Si los acentos están bien, no hace nada.
+
+```{r}
+#| label: reparar-acentos
+
+# Convierte el texto mal codificado de vuelta a su forma original:
+# 1) iconv() pasa el texto a la codificación de Mac ("macintosh"), lo que
+#    recupera los bytes originales en UTF-8
+# 2) Encoding() le indica a R que esos bytes deben leerse como UTF-8
+reparar_texto <- function(x) {
+  malos <- !is.na(x) & grepl("\u221a", x)       # \u221a es el carácter "√"
+  if (!any(malos)) return(x)
+  arreglado <- iconv(x[malos], from = "UTF-8", to = "macintosh")
+  Encoding(arreglado) <- "UTF-8"
+  x[malos] <- ifelse(is.na(arreglado), x[malos], arreglado)
+  x
+}
+
+# Repara los nombres de las columnas
+names(datos) <- reparar_texto(names(datos))
+
+# Repara todas las columnas de texto (por ejemplo, la de regiones)
+datos <- datos |> mutate(across(where(is.character), reparar_texto))
+
+# Muestra las regiones encontradas para verificar que los acentos estén bien
+unique(datos[[col_region]])
+```
+
+## De formato ancho a formato largo
+
+Las 72 columnas de valores (2 variables × 3 escenarios × 12 meses) se convierten en una sola columna `valor`. Al mismo tiempo, se crean tres columnas que dicen a qué variable, escenario y mes corresponde cada valor. Este formato largo permite agrupar y promediar con facilidad.
+
+```{r}
+#| label: formato-largo
+
+# Expresión regular que describe los nombres de las columnas de valores:
+#   (tmax|tmin)  -> variable
+#   ([0-9]+)     -> escenario
+#   ([0-9]{2})   -> mes, siempre con dos dígitos
+patron_columnas <- "^(tmax|tmin)_([0-9]+)_([0-9]{2})$"
+
+# Comprueba que existan columnas con ese formato
+cols_valores <- grep(patron_columnas, names(datos), value = TRUE)
+stopifnot("No se encontraron columnas tipo tmax_245_01" = length(cols_valores) > 0)
+cat("Columnas de valores encontradas:", length(cols_valores), "\n")
+
+# Pasa a formato largo: una fila por punto, variable, escenario y mes
+largo <- datos |>
+  select(region = all_of(col_region), all_of(cols_valores)) |>
+  pivot_longer(cols          = all_of(cols_valores),
+               names_to      = c("variable", "escenario", "mes_num"),
+               names_pattern = patron_columnas,   # separa el nombre en sus 3 partes
+               values_to     = "valor") |>
+  mutate(mes_num = as.integer(mes_num),           # "01" -> 1
+         valor   = as.numeric(valor))
+
+head(largo)
+```
+
+## Promedio por región
+
+Si una región (`nom`) tiene más de un punto, sus valores se promedian. Si tiene un solo punto, el valor queda igual.
+
+```{r}
+#| label: promedio-region
+
+# Orden de las regiones: el mismo en el que aparecen en la tabla original
+orden_regiones <- unique(largo$region)
+
+promedios <- largo |>
+  group_by(variable, escenario, region, mes_num) |>
+  summarise(n_puntos = n(),                          # puntos que entran en el promedio
+            valor    = mean(valor, na.rm = TRUE),    # valor medio de la región
+            .groups  = "drop") |>
+  mutate(region = factor(region, levels = orden_regiones))
+
+# Número de puntos por región (útil para revisar que la agrupación es correcta)
+promedios |> distinct(region, n_puntos)
+```
+
+## Construcción de las 6 matrices
+
+```{r}
+#| label: matrices
+
+# Función que arma la matriz de una variable y un escenario:
+# filtra los datos, pasa las regiones a columnas y ordena los meses del 1 al 12
+armar_matriz <- function(var, esc) {
+  promedios |>
+    filter(variable == var, escenario == esc) |>
+    select(mes_num, region, valor) |>
+    arrange(region) |>                                  # columnas en el orden original
+    pivot_wider(names_from = region, values_from = valor) |>
+    arrange(mes_num) |>
+    as.data.frame(check.names = FALSE)
+}
+
+# Lista donde se guardarán las 6 matrices, con nombres "tmax_245", "tmin_370", etc.
+matrices <- list()
+
+# Recorre todas las combinaciones de variable y escenario
+for (var in variables) {
+  for (esc in escenarios) {
+    nombre <- paste(var, esc, sep = "_")                 # p. ej. "tmax_245"
+    matrices[[nombre]] <- armar_matriz(var, esc)
+  }
+}
+
+# Además de la lista, crea un objeto por matriz en el entorno
+# (tmax_245, tmax_370, ...) para poder usarlos directamente
+list2env(matrices, envir = environment())
+
+names(matrices)
+```
+
+## Revisión de las matrices
+
+```{r}
+#| label: ver-matrices
+#| results: asis
+
+# Muestra cada matriz con su título, redondeada a 2 decimales
+for (nombre in names(matrices)) {
+  cat("\n\n### ", nombre, "\n\n", sep = "")
+  m <- matrices[[nombre]]
+  m[-1] <- round(m[-1], 2)
+  print(knitr::kable(m))
+}
+```
+
+## Exportación
+
+Cada matriz se guarda en su propio archivo CSV. El nombre del archivo es la variable, un guion bajo y el escenario, por ejemplo `tmax_245.csv`.
+
+```{r}
+#| label: exportar
+
+# Crea la carpeta de salida si todavía no existe
+dir.create(carpeta_salida, showWarnings = FALSE, recursive = TRUE)
+
+# Guarda cada matriz en su archivo (UTF-8 para conservar los acentos)
+for (nombre in names(matrices)) {
+  archivo <- file.path(carpeta_salida, paste0(nombre, ".csv"))
+  write.csv(matrices[[nombre]], archivo, row.names = FALSE, fileEncoding = "UTF-8")
+  cat("Guardado:", archivo, "\n")
+}
+```

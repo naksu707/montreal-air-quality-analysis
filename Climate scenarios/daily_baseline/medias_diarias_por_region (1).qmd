@@ -1,0 +1,452 @@
+---
+title: "Medias diarias de precipitación y temperatura por región"
+subtitle: "Estaciones de Montreal, 1983–2000"
+author: "Tu nombre"
+date: today
+lang: es
+format:
+  html:
+    toc: true
+    toc-depth: 2
+    number-sections: true
+    code-tools: true
+    df-print: paged
+    embed-resources: true
+execute:
+  warning: true
+  message: true
+---
+
+## Objetivo
+
+Este documento lee los registros diarios de precipitación y de temperatura máxima y mínima de cada estación, asigna cada estación a su región según `puntos_por_zona.csv` y calcula, **para cada región y cada día**, el promedio de todas sus estaciones. El resultado es una sola tabla de **1983 a 2000** con las columnas `region`, `fecha`, `prec`, `tmax` y `tmin`.
+
+Estructura esperada de los archivos:
+
+- `puntos_por_zona.csv`: la columna `NAME` tiene el nombre del archivo de cada estación y la columna `nom` tiene la región.
+- `raw_prec_data_mtl/*.txt`: una columna. La primera línea es la fecha de inicio (`19830101`) y cada línea siguiente es la precipitación de un día consecutivo.
+- `raw_temp_data_mtl/*.txt`: igual que la anterior, pero cada línea tiene `tmax,tmin`.
+
+## Paquetes
+
+```{r}
+#| label: paquetes
+
+# Vector con los paquetes que usa el documento
+paquetes <- c("dplyr", "tidyr", "writexl")
+
+# Identifica cuáles de esos paquetes todavía no están instalados
+nuevos <- paquetes[!(paquetes %in% installed.packages()[, "Package"])]
+
+# Instala solo los que faltan (si no falta ninguno, no hace nada)
+if (length(nuevos) > 0) install.packages(nuevos)
+
+# Carga los paquetes en la sesión
+library(dplyr)    # manipulación de tablas: filtrar, agrupar, resumir, unir
+library(tidyr)    # cambiar la forma de las tablas (de formato largo a ancho)
+library(writexl)  # exportar a Excel (.xlsx)
+```
+
+## Parámetros
+
+Edita estos valores antes de renderizar.
+
+```{r}
+#| label: parametros
+
+# Carpeta donde están el CSV y las dos carpetas de datos.
+# Usa "/" en las rutas, incluso en Windows.
+carpeta_base <- "~/Documents/GitHub/montreal-air-quality-analysis/Climate scenarios/daily_baseline"
+
+# Rutas completas construidas a partir de la carpeta base
+ruta_puntos  <- file.path(carpeta_base, "puntos_por_zona.csv")
+carpeta_prec <- file.path(carpeta_base, "raw_prec_data_mtl")
+carpeta_temp <- file.path(carpeta_base, "raw_temp_data_mtl")
+
+# Periodo de análisis (inclusive en ambos extremos)
+fecha_inicio <- as.Date("1983-01-01")
+fecha_fin    <- as.Date("2000-12-31")
+
+# Códigos que en los archivos significan "sin dato".
+# Ajusta según tus datos (p. ej. -99, -999, -9999). Se convierten en NA.
+codigos_na <- c(-99, -99.9, -999, -9999)
+
+# Archivo de salida (sin extensión; se crean .csv y .xlsx)
+ruta_salida <- file.path(carpeta_base, "medias_diarias_por_region_1983_2000")
+
+# ---- Parámetros de las tablas mensuales (sección "Valores medios mensuales") ----
+
+# Qué va en las columnas de las tablas mensuales:
+#   "region"   -> una columna por región (promedio de sus estaciones)
+#   "estacion" -> una columna por estación
+columnas_por <- "region"
+
+# Cómo se resume la precipitación de cada mes:
+#   "total"        -> precipitación acumulada media del mes (mm/mes)
+#   "media_diaria" -> promedio de los valores diarios del mes (mm/día)
+prec_mensual <- "total"
+
+# Carpeta donde se guardan los tres archivos mensuales
+carpeta_salida_mensual <- carpeta_base
+```
+
+## Tabla de estaciones y regiones
+
+```{r}
+#| label: leer-puntos
+
+# Lee el CSV con la información de las estaciones.
+# Si tu CSV usa ";" como separador, cambia read.csv por read.csv2.
+# Si los nombres de región con acentos salen mal, prueba fileEncoding = "latin1".
+puntos <- read.csv(ruta_puntos, stringsAsFactors = FALSE, fileEncoding = "UTF-8")
+
+# Comprueba que existan las dos columnas necesarias; si falta alguna, se detiene
+stopifnot("Falta la columna NAME" = "NAME" %in% names(puntos),
+          "Falta la columna nom"  = "nom"  %in% names(puntos))
+
+# Se queda solo con las columnas que necesitamos y limpia los valores:
+# - trimws() quita espacios al inicio y al final
+# - sub() quita la extensión .txt si ya viene incluida en NAME,
+#   para poder añadirla después de forma uniforme
+estaciones <- puntos |>
+  transmute(estacion = sub("\\.txt$", "", trimws(NAME), ignore.case = TRUE),
+            region   = trimws(nom)) |>
+  distinct()   # elimina filas repetidas (misma estación y región)
+
+# Muestra cuántas estaciones hay en cada región
+estaciones |> count(region, name = "n_estaciones")
+```
+
+## Funciones de lectura
+
+Las dos funciones leen un archivo de estación y devuelven una tabla con una fila por día. La fecha de cada valor se calcula a partir de la fecha de inicio de la primera línea, sumando un día por cada línea siguiente.
+
+```{r}
+#| label: funciones
+
+# ---- Lectura de un archivo de precipitación --------------------------------
+leer_prec <- function(ruta) {
+  # Lee todas las líneas del archivo como texto
+  lineas <- trimws(readLines(ruta, warn = FALSE))
+
+  # Elimina líneas vacías (por ejemplo, un salto de línea al final del archivo)
+  lineas <- lineas[lineas != ""]
+
+  # La primera línea es la fecha de inicio en formato AAAAMMDD (p. ej. 19830101)
+  inicio <- as.Date(lineas[1], format = "%Y%m%d")
+
+  # El resto de las líneas son los valores diarios de precipitación
+  valores <- suppressWarnings(as.numeric(lineas[-1]))
+
+  # Reemplaza los códigos de "sin dato" por NA
+  valores[valores %in% codigos_na] <- NA
+
+  # Construye la tabla: una fecha consecutiva por cada valor
+  data.frame(
+    fecha = seq(inicio, by = "day", length.out = length(valores)),
+    prec  = valores
+  )
+}
+
+# ---- Lectura de un archivo de temperatura ----------------------------------
+leer_temp <- function(ruta) {
+  # Lee todas las líneas y quita las vacías
+  lineas <- trimws(readLines(ruta, warn = FALSE))
+  lineas <- lineas[lineas != ""]
+
+  # Primera línea: fecha de inicio
+  inicio <- as.Date(lineas[1], format = "%Y%m%d")
+
+  # Resto de las líneas: "tmax,tmin". read.csv(text = ...) separa por la coma
+  # y devuelve dos columnas numéricas (V1 = tmax, V2 = tmin)
+  datos <- read.csv(text = lineas[-1], header = FALSE,
+                    col.names = c("tmax", "tmin"), strip.white = TRUE)
+
+  # Reemplaza los códigos de "sin dato" por NA en ambas columnas
+  datos$tmax[datos$tmax %in% codigos_na] <- NA
+  datos$tmin[datos$tmin %in% codigos_na] <- NA
+
+  # Añade la fecha de cada fila y la coloca como primera columna
+  data.frame(
+    fecha = seq(inicio, by = "day", length.out = nrow(datos)),
+    datos
+  )
+}
+
+# ---- Lectura de todas las estaciones de una carpeta -------------------------
+# Recorre la tabla de estaciones, busca el archivo de cada una en la carpeta
+# indicada, lo lee con la función correspondiente y añade estación y región.
+leer_carpeta <- function(carpeta, funcion_lectura, tipo) {
+  # Ruta esperada del archivo de cada estación
+  rutas <- file.path(carpeta, paste0(estaciones$estacion, ".txt"))
+  existe <- file.exists(rutas)
+
+  # Informa qué estaciones no tienen archivo en esta carpeta (no es un error:
+  # una estación puede medir solo precipitación o solo temperatura)
+  if (any(!existe)) {
+    message(tipo, ": ", sum(!existe), " estación(es) sin archivo: ",
+            paste(estaciones$estacion[!existe], collapse = ", "))
+  }
+  if (!any(existe)) stop("No se encontró ningún archivo en ", carpeta)
+
+  # Lee cada archivo existente y le agrega las columnas estacion y region
+  lista <- lapply(which(existe), function(i) {
+    datos <- funcion_lectura(rutas[i])
+    datos$estacion <- estaciones$estacion[i]
+    datos$region   <- estaciones$region[i]
+    datos
+  })
+
+  # Une todas las tablas individuales en una sola (una debajo de otra)
+  bind_rows(lista)
+}
+```
+
+## Lectura de los datos
+
+```{r}
+#| label: leer-datos
+
+# Lee todos los archivos de precipitación (una fila por estación y día)
+prec_diaria <- leer_carpeta(carpeta_prec, leer_prec, "Precipitación")
+
+# Lee todos los archivos de temperatura (una fila por estación y día)
+temp_diaria <- leer_carpeta(carpeta_temp, leer_temp, "Temperatura")
+
+# Resumen de lo leído: número de estaciones y rango de fechas en cada conjunto
+bind_rows(
+  prec_diaria |> summarise(datos = "Precipitación",
+                           estaciones = n_distinct(estacion),
+                           desde = min(fecha), hasta = max(fecha)),
+  temp_diaria |> summarise(datos = "Temperatura",
+                           estaciones = n_distinct(estacion),
+                           desde = min(fecha), hasta = max(fecha))
+)
+```
+
+## Filtro del periodo 1983–2000
+
+```{r}
+#| label: filtrar-periodo
+
+# Conserva solo los días entre fecha_inicio y fecha_fin (inclusive)
+prec_diaria <- prec_diaria |> filter(fecha >= fecha_inicio, fecha <= fecha_fin)
+temp_diaria <- temp_diaria |> filter(fecha >= fecha_inicio, fecha <= fecha_fin)
+```
+
+## Promedio diario por región
+
+Para cada región y cada día se promedian todas las estaciones de esa región. Las estaciones sin dato ese día (NA) se excluyen del promedio. Las columnas `n_est_*` indican cuántas estaciones con dato entraron en cada promedio.
+
+```{r}
+#| label: promedios
+
+# Función auxiliar: media que ignora los NA, pero devuelve NA (y no NaN)
+# cuando ninguna estación tiene dato ese día
+media_na <- function(x) if (all(is.na(x))) NA_real_ else mean(x, na.rm = TRUE)
+
+# Precipitación: agrupa por región y fecha, y promedia entre estaciones.
+# Importante: n_est_prec se calcula ANTES que prec, porque dentro de
+# summarise() las columnas nuevas reemplazan a las originales en las
+# líneas siguientes.
+prec_region <- prec_diaria |>
+  group_by(region, fecha) |>
+  summarise(n_est_prec = sum(!is.na(prec)),   # estaciones con dato ese día
+            prec       = media_na(prec),      # promedio entre estaciones
+            .groups = "drop")
+
+# Temperatura: lo mismo, para tmax y tmin por separado
+temp_region <- temp_diaria |>
+  group_by(region, fecha) |>
+  summarise(n_est_temp = sum(!is.na(tmax)),
+            tmax       = media_na(tmax),
+            tmin       = media_na(tmin),
+            .groups = "drop")
+```
+
+## Tabla final
+
+```{r}
+#| label: tabla-final
+
+# Une precipitación y temperatura por región y fecha.
+# full_join conserva los días que solo tengan precipitación o solo temperatura.
+medias_region <- full_join(prec_region, temp_region, by = c("region", "fecha")) |>
+  select(region, fecha, prec, tmax, tmin, n_est_prec, n_est_temp) |>
+  arrange(region, fecha)   # ordena por región y luego cronológicamente
+
+# Revisión: cada región debería tener 6575 días (1983-01-01 a 2000-12-31)
+medias_region |>
+  group_by(region) |>
+  summarise(dias        = n(),
+            desde       = min(fecha),
+            hasta       = max(fecha),
+            dias_sin_prec = sum(is.na(prec)),
+            dias_sin_temp = sum(is.na(tmax)))
+
+# Muestra la tabla completa (paginada en el HTML)
+medias_region
+```
+
+## Exportación
+
+```{r}
+#| label: exportar
+
+# Guarda la tabla en CSV (UTF-8 para conservar acentos)
+write.csv(medias_region, paste0(ruta_salida, ".csv"),
+          row.names = FALSE, fileEncoding = "UTF-8")
+
+# Guarda la misma tabla en Excel
+write_xlsx(medias_region, paste0(ruta_salida, ".xlsx"))
+
+cat("Tabla guardada en:\n",
+    paste0(ruta_salida, ".csv"), "\n",
+    paste0(ruta_salida, ".xlsx"), "\n")
+```
+
+## Valores medios mensuales
+
+Esta sección genera **tres tablas**, una para precipitación, otra para temperatura máxima y otra para temperatura mínima. Cada tabla tiene esta forma:
+
+- `mes_num`: del 1 (enero) al 12 (diciembre).
+- Una columna por región (o por estación, si `columnas_por <- "estacion"`), con el valor medio de ese mes en todo el periodo 1983–2000.
+
+Cómo se calcula cada valor:
+
+- **Temperatura máxima y mínima:** promedio de todos los valores diarios de ese mes en todos los años del periodo. Por ejemplo, el valor de enero promedia los 31 días de enero de cada uno de los 18 años.
+- **Precipitación (`prec_mensual <- "total"`):** primero se calcula la precipitación acumulada de cada mes de cada año (por ejemplo, enero de 1983, enero de 1984…). Luego se promedian esos acumulados entre años. El resultado está en mm/mes. Si un mes tiene días sin dato, su acumulado se estima como *media diaria del mes × número de días del mes*, para que los días faltantes no lo hagan parecer más seco.
+- **Precipitación (`prec_mensual <- "media_diaria"`):** promedio de todos los valores diarios del mes, igual que la temperatura. El resultado está en mm/día.
+
+```{r}
+#| label: datos-base-mensual
+
+# Elige la tabla diaria de partida según lo que irá en las columnas:
+# - por región: la tabla medias_region (ya promediada entre estaciones por día)
+# - por estación: las tablas diarias de cada estación, sin promediar
+if (columnas_por == "region") {
+  base_prec <- medias_region |> select(columna = region, fecha, prec)
+  base_temp <- medias_region |> select(columna = region, fecha, tmax, tmin)
+} else if (columnas_por == "estacion") {
+  base_prec <- prec_diaria |> select(columna = estacion, fecha, prec)
+  base_temp <- temp_diaria |> select(columna = estacion, fecha, tmax, tmin)
+} else {
+  stop("columnas_por debe ser \"region\" o \"estacion\"")
+}
+
+# Añade el año y el número de mes de cada fecha
+# (format() extrae el texto del año o mes y as.integer() lo convierte en número)
+base_prec <- base_prec |>
+  mutate(anio    = as.integer(format(fecha, "%Y")),
+         mes_num = as.integer(format(fecha, "%m")))
+
+base_temp <- base_temp |>
+  mutate(anio    = as.integer(format(fecha, "%Y")),
+         mes_num = as.integer(format(fecha, "%m")))
+```
+
+```{r}
+#| label: funciones-mensuales
+
+# ---- Pasar de formato largo a ancho ----------------------------------------
+# Recibe una tabla con las columnas mes_num, columna y valor, y devuelve una
+# tabla con mes_num en la primera columna y una columna por región/estación.
+a_formato_ancho <- function(datos) {
+  datos |>
+    pivot_wider(names_from = columna, values_from = valor) |>  # una columna por región/estación
+    arrange(mes_num) |>                                       # meses en orden del 1 al 12
+    as.data.frame(check.names = FALSE)                        # respeta acentos y espacios en los nombres
+}
+
+# ---- Media mensual simple (temperaturas, o precipitación en mm/día) ---------
+# Promedia todos los valores diarios de cada mes en todos los años
+media_mensual <- function(datos, variable) {
+  datos |>
+    group_by(mes_num, columna) |>
+    summarise(valor = media_na(.data[[variable]]), .groups = "drop") |>
+    a_formato_ancho()
+}
+
+# ---- Precipitación acumulada media mensual (mm/mes) --------------------------
+total_mensual <- function(datos, variable) {
+  datos |>
+    # 1) Acumulado de cada mes de cada año
+    group_by(columna, anio, mes_num) |>
+    summarise(
+      dias_mes   = n(),                       # días del mes (28 a 31)
+      media_dia  = media_na(.data[[variable]]), # media diaria con los días disponibles
+      .groups = "drop"
+    ) |>
+    mutate(total = media_dia * dias_mes) |>   # estima el acumulado aunque falten días
+    # 2) Promedio de los acumulados de cada mes entre todos los años
+    group_by(mes_num, columna) |>
+    summarise(valor = media_na(total), .groups = "drop") |>
+    a_formato_ancho()
+}
+```
+
+```{r}
+#| label: tablas-mensuales
+
+# Precipitación: acumulado medio (mm/mes) o media diaria (mm/día), según el parámetro
+if (prec_mensual == "total") {
+  prec_mes <- total_mensual(base_prec, "prec")
+} else {
+  prec_mes <- media_mensual(base_prec, "prec")
+}
+
+# Temperatura máxima y mínima: promedio de todos los valores diarios de cada mes
+tmax_mes <- media_mensual(base_temp, "tmax")
+tmin_mes <- media_mensual(base_temp, "tmin")
+
+# Redondea a 2 decimales para que las tablas sean más fáciles de leer
+redondear <- function(df) { df[-1] <- round(df[-1], 2); df }
+prec_mes <- redondear(prec_mes)
+tmax_mes <- redondear(tmax_mes)
+tmin_mes <- redondear(tmin_mes)
+```
+
+### Precipitación
+
+```{r}
+#| label: ver-prec-mes
+prec_mes
+```
+
+### Temperatura máxima
+
+```{r}
+#| label: ver-tmax-mes
+tmax_mes
+```
+
+### Temperatura mínima
+
+```{r}
+#| label: ver-tmin-mes
+tmin_mes
+```
+
+### Exportación de las tablas mensuales
+
+Cada tabla se guarda en su propio archivo CSV.
+
+```{r}
+#| label: exportar-mensual
+
+# Texto que se agrega al nombre de los archivos (región o estación)
+sufijo <- paste0("por_", columnas_por, "_",
+                 format(fecha_inicio, "%Y"), "_", format(fecha_fin, "%Y"))
+
+# Rutas de los tres archivos
+archivo_prec <- file.path(carpeta_salida_mensual, paste0("prec_mensual_", sufijo, ".csv"))
+archivo_tmax <- file.path(carpeta_salida_mensual, paste0("tmax_mensual_", sufijo, ".csv"))
+archivo_tmin <- file.path(carpeta_salida_mensual, paste0("tmin_mensual_", sufijo, ".csv"))
+
+# Guarda cada tabla en su archivo (UTF-8 para conservar acentos)
+write.csv(prec_mes, archivo_prec, row.names = FALSE, fileEncoding = "UTF-8")
+write.csv(tmax_mes, archivo_tmax, row.names = FALSE, fileEncoding = "UTF-8")
+write.csv(tmin_mes, archivo_tmin, row.names = FALSE, fileEncoding = "UTF-8")
+
+cat("Tablas mensuales guardadas en:\n", archivo_prec, "\n", archivo_tmax, "\n", archivo_tmin, "\n")
+```

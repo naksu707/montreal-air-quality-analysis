@@ -37,7 +37,7 @@ Decisiones principales (ver data_preparation.md, en esta misma carpeta):
         NO2 y PM2.5 -> media de 24 h
         O3          -> máximo diario de la media móvil de 8 h (MDA8)
     Se guardan también la mediana y la media de 24 h de O3 como variables adicionales.
-  * Clasificación: WHO_INDEX = 100 x max(valor / guía OMS); Bon <= 100 < Acceptable <= 200 < Mauvais.
+  * Clasificación: WHO_INDEX = 100 x max(valor / guía OMS); Good <= 100 < Acceptable <= 200 < Bad.
 
 Uso:
     python3 01_build_daily_dataset.py
@@ -430,7 +430,7 @@ def classify(daily: pd.DataFrame) -> pd.DataFrame:
     daily["DOMINANT"] = ratios[has_any].idxmax(axis=1)
     daily["TIPO_DIA"] = pd.Series(
         np.select([max_ratio <= 1, max_ratio <= 2, max_ratio > 2],
-                  ["Bon", "Acceptable", "Mauvais"], default=""),
+                  ["Good", "Acceptable", "Bad"], default=""),
         index=daily.index).replace("", np.nan)
     daily["EXCEEDS_WHO"] = max_ratio > 1
     return daily[has_any]

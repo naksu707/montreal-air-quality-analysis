@@ -9,6 +9,9 @@ for the prediction model.
 | 1. Join air quality and atmospheric data | `01_join_air_quality_atmospheric.py` | `air_quality_atmospheric_daily.csv`, `join_report.csv` |
 | 2. Exploratory analysis | `02_exploratory_analysis.ipynb` | 8 figures in `figures/` + findings |
 | 3. Classification models | `03_classification_models.ipynb` | Model comparison, variable importance (figures 09–13) |
+| 4. Future projection, test (2041–2060) | `04_future_projection.ipynb` | Temperature-only model under SSP2-4.5, SSP3-7.0 and SSP5-8.5 (figures 15–18), `future_day_type_projection.csv` |
+| 5a. Synthetic data battery (2041–2060) | `05_build_future_battery.py` | `future_battery_2041_2060.csv.gz`, `control_battery_2013_2020.csv.gz` (not in the repository), `battery_year_map.csv` |
+| 5b. Future projection, one 21-input model per sector | `05_future_projection_full_model.ipynb` | Day types by sector under the three scenarios, and a year-by-month calendar per scenario (figures 19–25), `future_day_type_projection_21_inputs.csv` |
 
 ```
 RSQA - Multi-Polluants (en continu)/rsqa_daily_clean.csv                 air quality, 2013–2025
@@ -22,6 +25,12 @@ figures/ + findings
                 │
                 ▼  03_classification_models.ipynb
 model comparison + which weather variables explain polluted days
+                │
+                ▼  04_future_projection.ipynb  (+ Climate scenarios/synthetic_series/*.csv)
+day types in 2041–2060 under three climate scenarios (test, temperature only)
+                │
+                ▼  05_build_future_battery.py  →  05_future_projection_full_model.ipynb
+day types in 2041–2060 by sector (one 21-input model per sector)
 ```
 
 ---
@@ -138,14 +147,14 @@ Notebook: [`02_exploratory_analysis.ipynb`](02_exploratory_analysis.ipynb). Char
 | Relationship — correlation | O3 follows sun and heat; NO₂ follows cold and humidity; PM2.5 depends on the season. |
 | Relationship — temperature | O3 climbs above 20 °C; NO₂ is highest below 0 °C; PM2.5 has a U shape; mild days are the cleanest. |
 | Comparing categories — rain and wind | Heavy rain and strong wind reduce exceedances; light rain does not. |
-| Part-to-whole | Two regimes: cold days dominated by NO₂ (and Mauvais), hot days dominated by O3. |
+| Part-to-whole | Two regimes: cold days dominated by NO₂ (and Bad), hot days dominated by O3. |
 | Comparing categories — wind direction | Most exceedances with winds from S, SE and E; O3 exceedances with SW winds. |
-| Comparing categories — Mauvais days | Mauvais days are cold, dark, humid and calm; NO₂ ones also have high pressure. |
+| Comparing categories — Bad days | Bad days are cold, dark, humid and calm; NO₂ ones also have high pressure. |
 | Time — persistence | Pollution episodes last one or two days; NO₂ has a weekly cycle. |
 
 ![Day type by maximum temperature](figures/05_part_to_whole_day_type_by_temperature.png)
 
-*The share of Bon days has a U shape with temperature: cold days are dominated by NO₂, hot days by O3.*
+*The share of Good days has a U shape with temperature: cold days are dominated by NO₂, hot days by O3.*
 
 ---
 
@@ -153,7 +162,7 @@ Notebook: [`02_exploratory_analysis.ipynb`](02_exploratory_analysis.ipynb). Char
 
 Notebook: [`03_classification_models.ipynb`](03_classification_models.ipynb). The models receive only
 weather, calendar and sector (no pollutant values, which would be leakage) and answer two questions:
-**A.** Bon / Acceptable / Mauvais (`TIPO_DIA`) and **B.** exceeds at least one WHO guideline (`EXCEEDS_WHO`).
+**A.** Good / Acceptable / Bad (`TIPO_DIA`) and **B.** exceeds at least one WHO guideline (`EXCEEDS_WHO`).
 They are trained on 2013–2018 (settings chosen on 2018) and tested once on **2019–2020**, with class weights
 for the rare classes and scored with balanced accuracy and macro F1.
 
@@ -164,7 +173,7 @@ for the rare classes and scored with balanced accuracy and macro F1.
 | Gradient boosting (histogram-based) | 0.54 | 0.74 |
 | Dummy (always the most frequent class) | 0.30 | 0.45 |
 
-* **Random forest** has the best macro F1 in both questions. In question A it finds 63% of the Mauvais
+* **Random forest** has the best macro F1 in both questions. In question A it finds 63% of the Bad
   days; gradient boosting finds only 17%.
 * **Temperature** is the most important group of variables in both questions, followed by **wind**
   (speed range and direction) and **humidity**. Rain and sunlight add little.
@@ -176,7 +185,92 @@ SHAP values are computed in the last cell when the `shap` package is installed (
 
 ---
 
-## 5. Limitations
+## 5. Future projection with a temperature-only model (test)
+
+Notebook: [`04_future_projection.ipynb`](04_future_projection.ipynb). It applies the **logistic regression**
+to the synthetic daily temperature series of
+[`Climate scenarios/synthetic_series/`](../Climate%20scenarios/synthetic_series/) (RMAWGEN, 2041–2060,
+scenarios SSP2-4.5, SSP3-7.0 and SSP5-8.5) and answers question **A** (Good / Acceptable / Bad).
+
+* Logistic regression is used because in notebook 03 it found the most Bad days (89%), and temperature
+  was the most important group of variables.
+* The synthetic series only contain maximum and minimum temperature, so the model is retrained with
+  `TMAX`, `TMIN`, `TMAX_LAG1`, month, day of the week and sector, with the same method as notebook 03. Without
+  the other weather variables it is weaker: macro F1 **0.38** vs 0.46, and it finds 69% of the Bad days.
+* The series are about **+2.9 °C (TMAX)** and **+2.5 to +2.8 °C (TMIN)** warmer than 2013–2020; the three
+  scenarios are almost the same in this period.
+* The model predicts many more Bad days than really happen (class weights), so the results are read as
+  **changes** against the model's own 2013–2020 reference (each year predicted by a model trained on the
+  other years):
+
+| | Model 2013–2020 | SSP2-4.5 | SSP3-7.0 | SSP5-8.5 |
+|---|---|---|---|---|
+| Good | 58.7% | 55.5% | 55.8% | 55.9% |
+| Acceptable | 25.5% | 30.9% | 30.7% | 30.7% |
+| Bad | 15.8% | 13.6% | 13.4% | 13.5% |
+
+* **Fewer Bad days** (−2.2 to −2.4 points) and **more Acceptable days** (+5.2 to +5.4 points), mostly in
+  **winter**: warmer winters bring fewer of the cold days that concentrated the NO₂ episodes.
+* The projection keeps **emissions as in 2013–2020** and isolates the effect of temperature. As a
+  straight-line model, the logistic regression does not capture the rise of ozone on very hot summer days,
+  and the result comes from one climate model and one generator run.
+
+![Day types by season](figures/18_future_by_season.png)
+
+---
+
+## 6. Future projection with 21-input models by sector (2041–2060)
+
+Script: [`05_build_future_battery.py`](05_build_future_battery.py) · Notebook:
+[`05_future_projection_full_model.ipynb`](05_future_projection_full_model.ipynb).
+
+**Assumption: constant conditions for the other atmospheric variables.** Only `TMAX` and `TMIN` change (RMAWGEN
+synthetic series of each scenario). Rain, sunlight, humidity, pressure and wind keep their 2013–2020 behaviour,
+and emissions are kept as in 2013–2020.
+
+**Battery.** Each future year receives the other variables of one observed year (2013–2020) chosen at random,
+on the same calendar date and for the nine sectors at once; the derived variables are recomputed with the
+functions of `01_join_air_quality_atmospheric.py`. This is repeated **10 times** (fixed seed). A **control
+battery** mixes the observed 2013–2020 temperatures with the other variables of a different year in the same
+way, and is the reference for the future.
+
+The batteries are large (about 84 MB and 11 MB) and are **not stored in the repository**: run
+`python 05_build_future_battery.py` (about one minute) before opening the notebook. `battery_year_map.csv`
+records which observed year was used for each year and realization.
+
+**Models.** One **logistic regression per sector**, with the 21 inputs of notebook 03, trained only with that
+sector's days. Together they score a macro F1 of **0.482** on 2019–2020 (general model 0.464) and find 79% of
+the Bad days. Each sector has only 10 to 99 Bad days in 2013–2020, so the per-sector results for
+Bad days are uncertain.
+
+All sectors together (mean of the 10 realizations):
+
+| | Control 2013–2020 | SSP2-4.5 | SSP3-7.0 | SSP5-8.5 |
+|---|---|---|---|---|
+| Good | 62.1% | 59.5% | 59.8% | 59.8% |
+| Acceptable | 28.3% | 30.4% | 30.3% | 30.3% |
+| Bad | 9.6% | 10.1% | 9.9% | 9.9% |
+
+By sector (SSP5-8.5, change in Bad days against each sector's control):
+
+| Change | Sectors |
+|---|---|
+| More Bad days (all 10 realizations) | Rivière-des-Prairies (+2.4 points), Saint-Dominique (+0.8) |
+| Probably more | Autoroute 13 (+0.9; one realization gives a small drop) |
+| No clear change | York/Roberval, Saint-Joseph, Anjou, Saint-Jean-Baptiste |
+| Fewer Bad days (all 10 realizations) | Sainte-Anne-de-Bellevue (−0.8), Caserne 17 (−0.4) |
+
+* In most sectors the main change is that **Good days become Acceptable** (+2.6 to +5.5 points); in
+  Saint-Dominique and Rivière-des-Prairies, part of the Acceptable days become Bad.
+* The three scenarios give the same direction in every sector.
+* The levels are not realistic (class weights); only changes against the control are interpreted. The other
+  variables are not projected and are not physically consistent with the new temperatures.
+
+![Change by sector](figures/21_full_model_change_by_sector.png)
+
+---
+
+## 7. Limitations
 
 * **Spatial resolution.** Only `TMAX`, `TMIN` and `PREC` differ between sectors. All the stations fall in
   the same NASA POWER grid cell, so radiation, UV, humidity, pressure and wind are identical in every
@@ -186,7 +280,7 @@ meteorological source for a whole city has given satisfactory results in urban a
 * **Not measured on site.** CHIRPS/CHIRTS and NASA POWER are gridded estimates, not station measurements.
 * **Wind is a range** (daily maximum − minimum), not the mean wind speed.
 * **Few summer smoke days.** The large wildfire-smoke episodes (2023, 2025) are outside 2013–2020, so the
-  model will see very few summer Mauvais days.
+  model will see very few summer Bad days.
 * **Predecessors weigh more in this period.** In 2013–2020, 86% of the Anjou sector comes from station 7
   and 38% of the Saint-Dominique sector from station 61, which reads much more NO₂ than station 31.
   Results for these sectors should be checked with and without `DATA_SOURCE == "predecessor"`.
@@ -202,7 +296,7 @@ meteorological source for a whole city has given satisfactory results in urban a
 
 ---
 
-## 📚 References
+## References
 
 * Bose, A., & Roy Chowdhury, I. (2023). Investigating the association between air pollutants' concentration and meteorological parameters in a rapidly growing urban center of West Bengal, India: a statistical modeling-based approach. *Modeling Earth Systems and Environment, 9*(2), 2877–2892. https://doi.org/10.1007/s40808-022-01670-6
 * Çelikten, H. (2026). Evaluating machine learning (RF, XGBoost) and statistical model (MLR) for PM10 and air quality prediction: A case from Kars, Türkiye. *Atmospheric Pollution Research, 17*, 102975.
@@ -228,12 +322,19 @@ meteorological source for a whole city has given satisfactory results in urban a
 
 ---
 
-## ▶️ Reproduce
+## Reproduce
 
 ```bash
 cd "Joined data (air quality + atmospheric)"
 python 01_join_air_quality_atmospheric.py
 ```
 
-Then open `02_exploratory_analysis.ipynb` and `03_classification_models.ipynb` and run all cells. Requires
+Then open `02_exploratory_analysis.ipynb`, `03_classification_models.ipynb` and `04_future_projection.ipynb`
+and run all cells. Notebook 04 reads the synthetic series from `../Climate scenarios/synthetic_series/`.
+
+For notebook 05, first build the batteries, then run all cells of `05_future_projection_full_model.ipynb`:
+
+```bash
+python 05_build_future_battery.py
+``` Requires
 Python 3 with pandas, NumPy, Matplotlib, scikit-learn and Jupyter (`shap` is optional).

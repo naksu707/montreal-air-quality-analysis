@@ -1,0 +1,145 @@
+PERIOD,SECTOR_STATION,SECTOR_NAME,SEASON,Good,Acceptable,Bad
+Control 2013–2020,3,Saint-Jean-Baptiste,Fall,76.24,22.36,1.40
+Control 2013–2020,3,Saint-Jean-Baptiste,Spring,65.16,25.50,9.33
+Control 2013–2020,3,Saint-Jean-Baptiste,Summer,83.03,14.65,2.32
+Control 2013–2020,3,Saint-Jean-Baptiste,Winter,39.90,47.54,12.56
+Control 2013–2020,6,Anjou,Fall,62.55,35.92,1.52
+Control 2013–2020,6,Anjou,Spring,68.44,17.42,14.14
+Control 2013–2020,6,Anjou,Summer,91.89,4.78,3.33
+Control 2013–2020,6,Anjou,Winter,28.95,46.68,24.37
+Control 2013–2020,17,Caserne 17,Fall,69.48,30.52,0.00
+Control 2013–2020,17,Caserne 17,Spring,66.10,30.92,2.98
+Control 2013–2020,17,Caserne 17,Summer,88.44,11.56,0.00
+Control 2013–2020,17,Caserne 17,Winter,29.82,49.29,20.89
+Control 2013–2020,31,Saint-Dominique,Fall,61.72,36.68,1.61
+Control 2013–2020,31,Saint-Dominique,Spring,45.86,38.61,15.53
+Control 2013–2020,31,Saint-Dominique,Summer,90.68,9.16,0.16
+Control 2013–2020,31,Saint-Dominique,Winter,14.94,44.11,40.95
+Control 2013–2020,33,Autoroute 13,Fall,68.15,29.11,2.75
+Control 2013–2020,33,Autoroute 13,Spring,59.85,25.62,14.52
+Control 2013–2020,33,Autoroute 13,Summer,85.08,10.76,4.16
+Control 2013–2020,33,Autoroute 13,Winter,32.82,43.27,23.91
+Control 2013–2020,55,Rivière-des-Prairies,Fall,75.25,18.01,6.74
+Control 2013–2020,55,Rivière-des-Prairies,Spring,65.80,25.03,9.17
+Control 2013–2020,55,Rivière-des-Prairies,Summer,77.85,16.90,5.24
+Control 2013–2020,55,Rivière-des-Prairies,Winter,43.73,35.43,20.84
+Control 2013–2020,80,Saint-Joseph,Fall,65.40,31.74,2.86
+Control 2013–2020,80,Saint-Joseph,Spring,60.72,23.22,16.06
+Control 2013–2020,80,Saint-Joseph,Summer,86.52,6.52,6.96
+Control 2013–2020,80,Saint-Joseph,Winter,26.87,51.58,21.55
+Control 2013–2020,99,Sainte-Anne-de-Bellevue,Fall,77.80,21.58,0.62
+Control 2013–2020,99,Sainte-Anne-de-Bellevue,Spring,61.97,33.22,4.81
+Control 2013–2020,99,Sainte-Anne-de-Bellevue,Summer,69.96,28.34,1.70
+Control 2013–2020,99,Sainte-Anne-de-Bellevue,Winter,53.83,40.82,5.35
+Control 2013–2020,103,York/Roberval,Fall,71.91,26.80,1.29
+Control 2013–2020,103,York/Roberval,Spring,51.85,28.32,19.84
+Control 2013–2020,103,York/Roberval,Summer,94.71,2.80,2.49
+Control 2013–2020,103,York/Roberval,Winter,15.24,57.93,26.83
+SSP2-4.5,3,Saint-Jean-Baptiste,Fall,73.97,25.10,0.92
+SSP2-4.5,3,Saint-Jean-Baptiste,Spring,60.27,29.31,10.42
+SSP2-4.5,3,Saint-Jean-Baptiste,Summer,79.52,18.39,2.09
+SSP2-4.5,3,Saint-Jean-Baptiste,Winter,37.16,51.32,11.52
+SSP2-4.5,6,Anjou,Fall,60.12,38.79,1.10
+SSP2-4.5,6,Anjou,Spring,63.02,21.04,15.94
+SSP2-4.5,6,Anjou,Summer,88.72,7.30,3.98
+SSP2-4.5,6,Anjou,Winter,25.85,50.45,23.70
+SSP2-4.5,17,Caserne 17,Fall,67.32,32.68,0.00
+SSP2-4.5,17,Caserne 17,Spring,62.43,34.27,3.30
+SSP2-4.5,17,Caserne 17,Summer,86.67,13.33,0.00
+SSP2-4.5,17,Caserne 17,Winter,27.10,53.57,19.33
+SSP2-4.5,31,Saint-Dominique,Fall,62.98,35.76,1.25
+SSP2-4.5,31,Saint-Dominique,Spring,45.87,35.27,18.86
+SSP2-4.5,31,Saint-Dominique,Summer,90.85,9.01,0.14
+SSP2-4.5,31,Saint-Dominique,Winter,13.87,44.16,41.97
+SSP2-4.5,33,Autoroute 13,Fall,66.83,30.38,2.79
+SSP2-4.5,33,Autoroute 13,Spring,55.04,26.73,18.23
+SSP2-4.5,33,Autoroute 13,Summer,81.86,13.92,4.22
+SSP2-4.5,33,Autoroute 13,Winter,30.45,44.37,25.18
+SSP2-4.5,55,Rivière-des-Prairies,Fall,72.97,18.82,8.21
+SSP2-4.5,55,Rivière-des-Prairies,Spring,62.14,23.29,14.57
+SSP2-4.5,55,Rivière-des-Prairies,Summer,75.60,18.71,5.68
+SSP2-4.5,55,Rivière-des-Prairies,Winter,42.33,32.66,25.01
+SSP2-4.5,80,Saint-Joseph,Fall,63.41,33.72,2.87
+SSP2-4.5,80,Saint-Joseph,Spring,55.84,24.87,19.29
+SSP2-4.5,80,Saint-Joseph,Summer,84.41,9.92,5.66
+SSP2-4.5,80,Saint-Joseph,Winter,25.67,54.42,19.91
+SSP2-4.5,99,Sainte-Anne-de-Bellevue,Fall,74.48,25.08,0.43
+SSP2-4.5,99,Sainte-Anne-de-Bellevue,Spring,55.24,41.60,3.16
+SSP2-4.5,99,Sainte-Anne-de-Bellevue,Summer,63.94,35.47,0.59
+SSP2-4.5,99,Sainte-Anne-de-Bellevue,Winter,50.68,44.17,5.14
+SSP2-4.5,103,York/Roberval,Fall,71.28,27.90,0.82
+SSP2-4.5,103,York/Roberval,Spring,50.72,27.91,21.37
+SSP2-4.5,103,York/Roberval,Summer,94.05,3.49,2.46
+SSP2-4.5,103,York/Roberval,Winter,13.61,60.94,25.45
+SSP3-7.0,3,Saint-Jean-Baptiste,Fall,74.24,24.84,0.92
+SSP3-7.0,3,Saint-Jean-Baptiste,Spring,60.34,29.29,10.37
+SSP3-7.0,3,Saint-Jean-Baptiste,Summer,79.96,18.03,2.01
+SSP3-7.0,3,Saint-Jean-Baptiste,Winter,37.43,51.10,11.48
+SSP3-7.0,6,Anjou,Fall,60.34,38.60,1.06
+SSP3-7.0,6,Anjou,Spring,63.22,21.09,15.69
+SSP3-7.0,6,Anjou,Summer,89.18,6.99,3.83
+SSP3-7.0,6,Anjou,Winter,26.16,50.41,23.44
+SSP3-7.0,17,Caserne 17,Fall,67.60,32.40,0.00
+SSP3-7.0,17,Caserne 17,Spring,62.61,34.17,3.22
+SSP3-7.0,17,Caserne 17,Summer,87.22,12.78,0.00
+SSP3-7.0,17,Caserne 17,Winter,27.49,53.36,19.14
+SSP3-7.0,31,Saint-Dominique,Fall,63.27,35.56,1.16
+SSP3-7.0,31,Saint-Dominique,Spring,45.99,35.38,18.62
+SSP3-7.0,31,Saint-Dominique,Summer,91.14,8.73,0.13
+SSP3-7.0,31,Saint-Dominique,Winter,13.97,44.52,41.51
+SSP3-7.0,33,Autoroute 13,Fall,67.12,30.27,2.61
+SSP3-7.0,33,Autoroute 13,Spring,55.19,26.78,18.03
+SSP3-7.0,33,Autoroute 13,Summer,82.52,13.44,4.04
+SSP3-7.0,33,Autoroute 13,Winter,30.71,44.71,24.58
+SSP3-7.0,55,Rivière-des-Prairies,Fall,73.25,18.70,8.05
+SSP3-7.0,55,Rivière-des-Prairies,Spring,62.34,23.34,14.32
+SSP3-7.0,55,Rivière-des-Prairies,Summer,76.20,18.43,5.38
+SSP3-7.0,55,Rivière-des-Prairies,Winter,42.75,32.89,24.36
+SSP3-7.0,80,Saint-Joseph,Fall,63.71,33.64,2.65
+SSP3-7.0,80,Saint-Joseph,Spring,56.01,25.07,18.92
+SSP3-7.0,80,Saint-Joseph,Summer,85.06,9.70,5.24
+SSP3-7.0,80,Saint-Joseph,Winter,25.84,54.70,19.47
+SSP3-7.0,99,Sainte-Anne-de-Bellevue,Fall,74.70,24.83,0.47
+SSP3-7.0,99,Sainte-Anne-de-Bellevue,Spring,55.18,41.70,3.12
+SSP3-7.0,99,Sainte-Anne-de-Bellevue,Summer,64.40,35.04,0.56
+SSP3-7.0,99,Sainte-Anne-de-Bellevue,Winter,50.94,43.92,5.14
+SSP3-7.0,103,York/Roberval,Fall,71.61,27.59,0.80
+SSP3-7.0,103,York/Roberval,Spring,50.78,28.11,21.11
+SSP3-7.0,103,York/Roberval,Summer,94.29,3.36,2.35
+SSP3-7.0,103,York/Roberval,Winter,13.70,61.11,25.19
+SSP5-8.5,3,Saint-Jean-Baptiste,Fall,74.37,24.73,0.90
+SSP5-8.5,3,Saint-Jean-Baptiste,Spring,60.54,29.18,10.28
+SSP5-8.5,3,Saint-Jean-Baptiste,Summer,79.61,18.41,1.97
+SSP5-8.5,3,Saint-Jean-Baptiste,Winter,37.66,50.94,11.40
+SSP5-8.5,6,Anjou,Fall,60.39,38.58,1.03
+SSP5-8.5,6,Anjou,Spring,63.61,20.80,15.59
+SSP5-8.5,6,Anjou,Summer,88.89,7.28,3.83
+SSP5-8.5,6,Anjou,Winter,26.35,50.36,23.30
+SSP5-8.5,17,Caserne 17,Fall,67.73,32.27,0.00
+SSP5-8.5,17,Caserne 17,Spring,63.02,33.77,3.22
+SSP5-8.5,17,Caserne 17,Summer,86.93,13.07,0.00
+SSP5-8.5,17,Caserne 17,Winter,27.67,53.37,18.96
+SSP5-8.5,31,Saint-Dominique,Fall,63.45,35.40,1.15
+SSP5-8.5,31,Saint-Dominique,Spring,46.24,35.30,18.46
+SSP5-8.5,31,Saint-Dominique,Summer,91.14,8.73,0.13
+SSP5-8.5,31,Saint-Dominique,Winter,14.05,44.61,41.34
+SSP5-8.5,33,Autoroute 13,Fall,67.16,30.26,2.58
+SSP5-8.5,33,Autoroute 13,Spring,55.44,26.70,17.86
+SSP5-8.5,33,Autoroute 13,Summer,82.24,13.71,4.05
+SSP5-8.5,33,Autoroute 13,Winter,31.06,44.59,24.35
+SSP5-8.5,55,Rivière-des-Prairies,Fall,73.42,18.70,7.87
+SSP5-8.5,55,Rivière-des-Prairies,Spring,62.50,23.27,14.23
+SSP5-8.5,55,Rivière-des-Prairies,Summer,75.93,18.52,5.54
+SSP5-8.5,55,Rivière-des-Prairies,Winter,43.11,32.82,24.07
+SSP5-8.5,80,Saint-Joseph,Fall,63.71,33.70,2.58
+SSP5-8.5,80,Saint-Joseph,Spring,56.26,25.05,18.69
+SSP5-8.5,80,Saint-Joseph,Summer,84.72,9.97,5.32
+SSP5-8.5,80,Saint-Joseph,Winter,26.02,54.77,19.21
+SSP5-8.5,99,Sainte-Anne-de-Bellevue,Fall,74.71,24.86,0.42
+SSP5-8.5,99,Sainte-Anne-de-Bellevue,Spring,55.34,41.55,3.11
+SSP5-8.5,99,Sainte-Anne-de-Bellevue,Summer,63.83,35.64,0.53
+SSP5-8.5,99,Sainte-Anne-de-Bellevue,Winter,51.13,43.68,5.19
+SSP5-8.5,103,York/Roberval,Fall,71.68,27.52,0.80
+SSP5-8.5,103,York/Roberval,Spring,51.14,27.91,20.95
+SSP5-8.5,103,York/Roberval,Summer,94.34,3.34,2.32
+SSP5-8.5,103,York/Roberval,Winter,13.76,61.16,25.08

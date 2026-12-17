@@ -1,0 +1,335 @@
+---
+title: "Extracción de valores de rásters climáticos en puntos"
+subtitle: "Base de datos de tmax / tmin por escenario"
+author: "Tu nombre"
+date: today
+lang: es
+format:
+  html:
+    toc: true
+    toc-depth: 2
+    number-sections: true
+    code-fold: false
+    code-tools: true
+    df-print: paged
+    embed-resources: true
+execute:
+  warning: true
+  message: true
+---
+
+## Objetivo
+
+Este documento extrae los valores de varios rásters de 12 capas en los puntos de un shapefile. Junta todo en **una sola tabla** con los atributos de cada punto, sus coordenadas y los valores de cada ráster, y la exporta como base de datos (`.csv` y `.xlsx`).
+
+Los rásters están todos en la misma carpeta y su nombre sigue la estructura `<variable>_<escenario>.tif`, con escenarios 245, 370 y 585. Por ejemplo:
+
+- `tmax_245.tif`: temperatura máxima, escenario 245
+- `tmin_585.tif`: temperatura mínima, escenario 585
+
+Algunos puntos están junto al río Saint-Laurent y caen en celdas de agua sin datos (NoData). A esos puntos se les asigna el promedio de las celdas vecinas con datos, y quedan marcados en la columna `valor_rellenado`.
+
+## Paquetes
+
+```{r}
+#| label: paquetes
+
+paquetes <- c("terra", "writexl")
+nuevos <- paquetes[!(paquetes %in% installed.packages()[, "Package"])]
+if (length(nuevos) > 0) install.packages(nuevos)
+
+library(terra)
+library(writexl)
+```
+
+## Parámetros
+
+Edita estas rutas antes de renderizar.
+
+```{r}
+#| label: parametros
+
+carpeta_repo   <- path.expand("~/Documents/GitHub/montreal-air-quality-analysis/Climate scenarios")
+ruta_puntos    <- file.path(carpeta_repo, "raster_extraction", "puntos_mtl.shp")
+carpeta_raster <- file.path(carpeta_repo, "raster_extraction")
+ruta_salida    <- file.path(carpeta_repo, "raster_extraction", "Escenarios_CMIP6")
+
+# Escenarios a buscar
+escenarios <- c("245", "370", "585")
+
+# Sufijo para las 12 capas (01 a 12). Puedes usar nombres de mes:
+sufijos_capas <- sprintf("%02d", 1:12)
+# sufijos_capas <- c("Ene","Feb","Mar","Abr","May","Jun",
+#                    "Jul","Ago","Sep","Oct","Nov","Dic")
+
+# Relleno de puntos en celdas sin datos (p. ej., sobre el río)
+rellenar_na <- TRUE
+ventanas    <- c(3, 5, 7)   # tamaños de ventana que se prueban en orden (celdas)
+```
+
+## Rásters disponibles
+
+El script busca los archivos `tmax_*.tif` y `tmin_*.tif` de los escenarios indicados y saca la variable y el escenario del nombre de cada archivo.
+
+```{r}
+#| label: listar-rasters
+
+patron <- paste0("^(tmax|tmin)_(", paste(escenarios, collapse = "|"), ")\\.tif$")
+
+archivos <- list.files(carpeta_raster, pattern = patron,
+                       full.names = TRUE, ignore.case = TRUE)
+
+if (!dir.exists(carpeta_raster)) {
+  stop("La carpeta no existe: ", carpeta_raster)
+}
+if (length(archivos) == 0) {
+  stop("No se encontraron rásters con el patrón ", patron,
+       ". Archivos en la carpeta: ",
+       paste(list.files(carpeta_raster), collapse = ", "))
+}
+
+info <- data.frame(
+  archivo = archivos,
+  base    = tools::file_path_sans_ext(basename(archivos)),
+  stringsAsFactors = FALSE
+)
+info$variable  <- tolower(sub("_.*$", "", info$base))
+info$escenario <- sub("^.*_", "", info$base)
+
+# Orden: por escenario y luego variable
+info <- info[order(as.numeric(info$escenario), info$variable), ]
+
+info[, c("base", "variable", "escenario")]
+```
+
+## Puntos
+
+```{r}
+#| label: leer-puntos
+
+puntos <- vect(ruta_puntos)
+
+coords <- crds(puntos)
+colnames(coords) <- c("X", "Y")
+
+tabla <- data.frame(
+  ID_punto = seq_len(nrow(puntos)),
+  as.data.frame(puntos),
+  coords,
+  check.names = FALSE
+)
+tabla$valor_rellenado <- FALSE
+
+cat("Puntos leídos:", nrow(puntos), "\n")
+cat("CRS de los puntos:", crs(puntos, describe = TRUE)$name, "\n")
+```
+
+```{r}
+#| label: mapa-puntos
+#| fig-cap: "Ubicación de los puntos sobre la primera capa del primer ráster"
+
+r_ref   <- rast(info$archivo[1])
+pts_ref <- if (same.crs(puntos, r_ref)) puntos else project(puntos, crs(r_ref))
+plot(crop(r_ref[[1]], ext(pts_ref) + 20 * res(r_ref)[1]),
+     main = paste(info$base[1], "- capa 1"))
+plot(pts_ref, add = TRUE, pch = 19, cex = 0.6)
+```
+
+## Funciones
+
+`rellenar_puntos()` toma los puntos que quedaron sin valor y recorta el ráster alrededor de ellos. Luego rellena solo las celdas vacías con el promedio de las celdas vecinas, empezando con una ventana de 3×3 y ampliándola si hace falta. Los valores originales de las demás celdas no cambian (`na.policy = "only"`).
+
+```{r}
+#| label: funciones
+
+rellenar_puntos <- function(r, pts, vals, ventanas = c(3, 5, 7)) {
+  faltan <- which(rowSums(is.na(vals)) == ncol(vals))
+  if (length(faltan) == 0) return(vals)
+
+  # Recorte alrededor de los puntos sin dato (margen según la ventana más grande)
+  margen <- (max(ventanas) + 5) * max(res(r))
+  zona   <- crop(r, ext(pts[faltan]) + margen)
+
+  for (w in ventanas) {
+    zona   <- focal(zona, w = w, fun = "mean", na.policy = "only", na.rm = TRUE)
+    nuevos <- extract(zona, pts[faltan], ID = FALSE)
+    vals[faltan, ] <- as.matrix(nuevos)
+    faltan <- faltan[rowSums(is.na(vals[faltan, , drop = FALSE])) == ncol(vals)]
+    if (length(faltan) == 0) break
+  }
+  vals
+}
+```
+
+## Extracción de valores
+
+Para cada ráster, el script hace lo siguiente:
+
+1.  Reproyecta los puntos (EPSG:32188) al CRS del ráster. Para puntos esta transformación es exacta.
+2.  Extrae el valor de las 12 capas en la celda donde cae cada punto (`method = "simple"`).
+3.  Si algún punto quedó sin valor, lo rellena con `rellenar_puntos()` y lo marca en `valor_rellenado`.
+4.  Nombra las columnas como `variable_escenario_capa`, por ejemplo `tmax_245_01`, y las une a la tabla general.
+
+```{r}
+#| label: extraccion
+
+resumen <- data.frame()
+
+for (i in seq_len(nrow(info))) {
+  r <- rast(info$archivo[i])
+
+  if (nlyr(r) != length(sufijos_capas)) {
+    warning(info$base[i], " tiene ", nlyr(r), " capas (se esperaban ",
+            length(sufijos_capas), ").")
+    sufijos <- sprintf("%02d", seq_len(nlyr(r)))
+  } else {
+    sufijos <- sufijos_capas
+  }
+
+  pts  <- if (same.crs(puntos, r)) puntos else project(puntos, crs(r))
+  vals <- extract(r, pts, method = "simple", ID = FALSE)
+
+  # Puntos sin valor en la extracción directa
+  na_original <- which(rowSums(is.na(vals)) == ncol(vals))
+  tabla$valor_rellenado[na_original] <- TRUE
+
+  # Relleno con celdas vecinas
+  if (rellenar_na && length(na_original) > 0) {
+    vals <- rellenar_puntos(r, pts, vals, ventanas)
+  }
+
+  na_final <- which(rowSums(is.na(vals)) == ncol(vals))
+  if (length(na_final) > 0) {
+    warning(info$base[i], ": puntos que siguen sin datos (fuera del ráster ",
+            "o sin vecinos con datos). IDs: ", paste(na_final, collapse = ", "))
+  }
+
+  names(vals) <- paste(info$variable[i], info$escenario[i], sufijos, sep = "_")
+  tabla <- cbind(tabla, vals)
+
+  resumen <- rbind(resumen, data.frame(
+    raster            = info$base[i],
+    capas             = nlyr(r),
+    sin_datos_inicial = length(na_original),
+    rellenados        = length(na_original) - length(na_final),
+    sin_datos_final   = length(na_final)
+  ))
+}
+
+resumen
+```
+
+## Puntos rellenados
+
+Estos puntos no tenían valor en su propia celda y recibieron el promedio de las celdas vecinas:
+
+```{r}
+#| label: puntos-rellenados
+
+tabla[tabla$valor_rellenado, c("ID_punto", "X", "Y")]
+```
+
+## Tabla final
+
+```{r}
+#| label: tabla-final
+
+cat("Dimensiones:", nrow(tabla), "filas x", ncol(tabla), "columnas\n")
+tabla
+```
+
+## Exportación
+
+```{r}
+#| label: exportar
+
+write.csv(tabla, paste0(ruta_salida, ".csv"), row.names = FALSE, fileEncoding = "UTF-8")
+write_xlsx(tabla, paste0(ruta_salida, ".xlsx"))
+
+cat("Base de datos guardada en:\n",
+    paste0(ruta_salida, ".csv"), "\n",
+    paste0(ruta_salida, ".xlsx"), "\n")
+```
+
+## Opcional: formato largo
+
+Si prefieres una fila por punto, variable, escenario y capa (más cómodo para gráficos o modelos), cambia `eval: false` a `eval: true` en este bloque.
+
+```{r}
+#| label: formato-largo
+#| eval: false
+
+cols_id    <- c("ID_punto", names(puntos), "X", "Y", "valor_rellenado")
+cols_valor <- setdiff(names(tabla), cols_id)
+largo <- reshape(tabla, direction = "long", varying = cols_valor,
+                 v.names = "valor", timevar = "campo", times = cols_valor,
+                 idvar = "ID_punto")
+partes <- do.call(rbind, strsplit(largo$campo, "_"))
+largo$variable  <- partes[, 1]
+largo$escenario <- partes[, 2]
+largo$capa      <- partes[, 3]
+largo$campo     <- NULL
+rownames(largo) <- NULL
+
+write_xlsx(largo, paste0(ruta_salida, "_largo.xlsx"))
+head(largo)
+```
+
+```{r}
+#| label: graficas-escenarios
+#| fig-width: 9
+#| fig-height: 8
+
+library(ggplot2)
+library(dplyr)
+library(tidyr)
+
+# Columna que identifica cada punto (cámbiala por la de nombre de localidad si la tienes)
+col_localidad <- "ID_punto"
+
+# Colores por escenario (paleta tipo IPCC)
+colores <- c("SSP2-4.5" = "#F69320", "SSP3-7.0" = "#DF0000", "SSP5-8.5" = "#980002")
+
+# --- Pasar a formato largo y calcular el promedio anual ---
+datos_graf <- tabla |>
+  pivot_longer(cols = matches("^(tmax|tmin)_[0-9]+_"),
+               names_to = c("variable", "escenario", "mes"),
+               names_sep = "_",
+               values_to = "valor") |>
+  group_by(localidad = .data[[col_localidad]], variable, escenario) |>
+  summarise(media = mean(valor, na.rm = TRUE), .groups = "drop") |>
+  mutate(escenario = factor(escenario,
+                            levels = c("245", "370", "585"),
+                            labels = c("SSP2-4.5", "SSP3-7.0", "SSP5-8.5")))
+
+# --- Función de gráfica ---
+graficar_variable <- function(var, titulo) {
+  ggplot(filter(datos_graf, variable == var),
+         aes(x = escenario, y = media, fill = escenario)) +
+    geom_col(width = 0.7) +
+    geom_hline(yintercept = 0, linewidth = 0.3) +
+    geom_text(aes(label = round(media, 1),
+                  vjust = ifelse(media >= 0, -0.4, 1.4)),
+              size = 3) +
+    facet_wrap(~ localidad, ncol = 3) +
+    scale_fill_manual(values = colores) +
+    scale_y_continuous(expand = expansion(mult = 0.15)) +
+    labs(title = titulo,
+         x = NULL,
+         y = "Temperatura media anual (°C)",
+         fill = "Escenario") +
+    theme_minimal(base_size = 11) +
+    theme(legend.position = "bottom",
+          axis.text.x = element_blank(),
+          panel.grid.major.x = element_blank(),
+          strip.text = element_text(face = "bold"))
+}
+
+g_tmax <- graficar_variable("tmax", "Temperatura máxima por localidad y escenario")
+g_tmin <- graficar_variable("tmin", "Temperatura mínima por localidad y escenario")
+
+g_tmax
+g_tmin
+
+
+```

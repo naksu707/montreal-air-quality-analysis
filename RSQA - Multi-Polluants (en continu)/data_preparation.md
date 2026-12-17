@@ -105,22 +105,22 @@ them, recorded in the `DATA_SOURCE` column:
 
 | Station | Name | Status | Data 2013–2025 | In the dataset | `DATA_SOURCE` |
 |---|---|---|---|---|---|
-| 3 | Saint-Jean-Baptiste | ouvert | 2013–2025 | ✓ sector 3 | `open station` |
-| 6 | Anjou | ouvert | 2020–2025 | ✓ sector 6 | `open station` |
-| 17 | Caserne 17 | ouvert | 2014–2025 | ✓ sector 17 | `open station` |
-| 31 | Saint-Dominique | ouvert | 2016–2025 | ✓ sector 31 | `open station` |
+| 3 | Saint-Jean-Baptiste | ouvert | 2013–2025 | Yes, sector 3 | `open station` |
+| 6 | Anjou | ouvert | 2020–2025 | Yes, sector 6 | `open station` |
+| 17 | Caserne 17 | ouvert | 2014–2025 | Yes, sector 17 | `open station` |
+| 31 | Saint-Dominique | ouvert | 2016–2025 | Yes, sector 31 | `open station` |
 | 33 | Autoroute 13 | ouvert | **none** | — represented by station 66 | — |
-| 55 | Rivière-des-Prairies | ouvert | 2013–2025 | ✓ sector 55 | `open station` |
-| 80 | Saint-Joseph | ouvert | 2013–2025 | ✓ sector 80 | `open station` |
-| 99 | Sainte-Anne-de-Bellevue | ouvert | 2013–2025 | ✓ sector 99 | `open station` |
-| 103 | York/Roberval | ouvert | 2016–2025 | ✓ sector 103 | `open station` |
-| 66 | Aéroport de Montréal | fermé (removed January 2026) | 2013–2025 | ✓ sector 33 | `substitute` |
-| 7 | Chénier | fermé | 2013–2018 (no O3) | ✓ sector 6, 2013–2018 | `predecessor` |
-| 29 | Parc Pilon | fermé | January–April 2013 | ✓ sector 17, 2013 | `predecessor` |
-| 61 | Maisonneuve | fermé | 2013–2015 (no PM2.5) | ✓ sector 31, 2013–2015 | `predecessor` |
-| 13 | Drummond | fermé | 2013–2015 (PM2.5 only) | ✗ | — |
-| 28 | Échangeur Décarie | fermé-historical | 2013–2025 | ✗ | — |
-| 50 | Hochelaga-Maisonneuve | fermé-historical | 2013–2025 (PM2.5 only) | ✗ | — |
+| 55 | Rivière-des-Prairies | ouvert | 2013–2025 | Yes, sector 55 | `open station` |
+| 80 | Saint-Joseph | ouvert | 2013–2025 | Yes, sector 80 | `open station` |
+| 99 | Sainte-Anne-de-Bellevue | ouvert | 2013–2025 | Yes, sector 99 | `open station` |
+| 103 | York/Roberval | ouvert | 2016–2025 | Yes, sector 103 | `open station` |
+| 66 | Aéroport de Montréal | fermé (removed January 2026) | 2013–2025 | Yes, sector 33 | `substitute` |
+| 7 | Chénier | fermé | 2013–2018 (no O3) | Yes, sector 6, 2013–2018 | `predecessor` |
+| 29 | Parc Pilon | fermé | January–April 2013 | Yes, sector 17, 2013 | `predecessor` |
+| 61 | Maisonneuve | fermé | 2013–2015 (no PM2.5) | Yes, sector 31, 2013–2015 | `predecessor` |
+| 13 | Drummond | fermé | 2013–2015 (PM2.5 only) | No | — |
+| 28 | Échangeur Décarie | fermé-historical | 2013–2025 | No | — |
+| 50 | Hochelaga-Maisonneuve | fermé-historical | 2013–2025 (PM2.5 only) | No | — |
 
 **Why the current network**
 
@@ -236,10 +236,10 @@ the pollutants missing in 4.2.
 
 | Criterion | NO2 | PM2.5 | O3 |
 |---|---|---|---|
-| Measured continuously 2013–2025 | ✓ | ✓ | ✓ |
-| Measured at every open station | ✓ | ✓ | ✓ |
-| WHO 2021 short-term guideline | ✓ | ✓ | ✓ |
-| Part of the Québec air-quality index (IQA) | ✓ | ✓ | ✓ |
+| Measured continuously 2013–2025 | Yes | Yes | Yes |
+| Measured at every open station | Yes | Yes | Yes |
+| WHO 2021 short-term guideline | Yes | Yes | Yes |
+| Part of the Québec air-quality index (IQA) | Yes | Yes | Yes |
 
 They are the urban pollutants most closely linked to health effects (traffic, combustion, photochemical
 smog) and the only ones with near-complete coverage over the whole period.
@@ -284,7 +284,7 @@ guidelines. Conversion at 25 °C and 1 atm (molar volume 24.45 L/mol):
 | O3 | 48.00 g/mol | 1.963 |
 
 > **Why this matters.** The first version of the pipeline compared NO2 and O3 in ppb with thresholds in
-> µg/m³. Their ratios were about half their real value, which classified 92% of the days as "Bon" and made
+> µg/m³. Their ratios were about half their real value, which classified 92% of the days as "Good" and made
 > PM2.5 look like the dominant pollutant. With correct units, O3 and NO2 decide most days.
 
 ### 6.2 Hourly validity
@@ -319,7 +319,7 @@ windows plus the 18-hour rule above.
 **Why not the median.** The first version used the daily median because it resists short peaks. The
 guidelines are defined on the mean, though, and the median of right-skewed pollution data is lower than
 the mean. The review notebook (section 2.7) shows that classifying with medians would label **2,456 of the
-8,612 days that exceed a guideline (about 29%) as "Bon"**. The medians are kept as extra, robust features
+8,612 days that exceed a guideline (about 29%) as "Good"**. The medians are kept as extra, robust features
 (`NO2_MEDIAN`, `PM25_MEDIAN`, `O3_MEDIAN`, plus `O3_MEAN`).
 
 ---
@@ -348,11 +348,14 @@ defined on daily time steps and are based on health evidence, which fits a model
 
 | Class | Rule | Meaning |
 |---|---|---|
-| Bon | `WHO_INDEX` ≤ 100 | Every available pollutant at or below its guideline |
+| Good | `WHO_INDEX` ≤ 100 | Every available pollutant at or below its guideline |
 | Acceptable | 100 < `WHO_INDEX` ≤ 200 | At least one pollutant above, up to twice its guideline |
-| Mauvais | `WHO_INDEX` > 200 | At least one pollutant more than twice its guideline |
+| Bad | `WHO_INDEX` > 200 | At least one pollutant more than twice its guideline |
 
-* `EXCEEDS_WHO` = `TIPO_DIA != "Bon"`, a binary target for the model.
+The three classes follow the categories of Québec's IQA (*Bon*, *Acceptable*, *Mauvais*), written in English as
+Good, Acceptable and Bad.
+
+* `EXCEEDS_WHO` = `TIPO_DIA != "Good"`, a binary target for the model.
 * `N_POLLUTANTS` = how many pollutants were available to classify the day (1–3).
 
 The three classes are a project definition, not an official scale.
@@ -396,26 +399,26 @@ the model must learn.
 
 | Class | Station-days | Share |
 |---|---|---|
-| Bon | 32,023 | 78.8% |
+| Good | 32,023 | 78.8% |
 | Acceptable | 8,012 | 19.7% |
-| Mauvais | 600 | 1.5% |
+| Bad | 600 | 1.5% |
 
-| Dominant pollutant | Station-days | of which Mauvais |
+| Dominant pollutant | Station-days | of which Bad |
 |---|---|---|
 | O3 | 21,160 | 0 |
 | NO2 | 15,054 | 372 |
 | PM2.5 | 4,421 | 228 |
 
-| `DATA_SOURCE` | Station-days | Bon | Acceptable | Mauvais |
+| `DATA_SOURCE` | Station-days | Good | Acceptable | Bad |
 |---|---|---|---|---|
 | `open station` | 32,567 | 80.5% | 18.2% | 1.3% |
 | `substitute` | 4,694 | 77.1% | 21.0% | 1.9% |
 | `predecessor` | 3,374 | 64.8% | 32.3% | 3.0% |
 
-* The share of "Bon" days moves from about 66–81% in 2013–2018 to about 80–83% from 2019 onwards. Part of
+* The share of "Good" days moves from about 66–81% in 2013–2018 to about 80–83% from 2019 onwards. Part of
   the low share in 2013–2015 comes from the predecessors, mainly station 61 (4.2).
-* "Mauvais" days are most frequent in 2025 (network-wide PM2.5 episodes) and in 2013–2015.
-* O3 decides the most days but never reaches "Mauvais"; NO2 decides most "Mauvais" days, followed by PM2.5.
+* "Bad" days are most frequent in 2025 (network-wide PM2.5 episodes) and in 2013–2015.
+* O3 decides the most days but never reaches "Bad"; NO2 decides most "Bad" days, followed by PM2.5.
 
 ### 8.4 Coverage notes (no rows removed)
 
@@ -457,7 +460,7 @@ All concentrations in µg/m³.
 | 23 | `N_POLLUTANTS` | Pollutants available to classify the day (1–3) |
 | 24 | `WHO_INDEX` | 100 × highest *value / WHO guideline* ratio (100 = at the guideline) |
 | 25 | `DOMINANT` | Pollutant that sets the index (`NO2`, `PM2.5`, `O3`) |
-| 26 | `TIPO_DIA` | `Bon`, `Acceptable` or `Mauvais` |
+| 26 | `TIPO_DIA` | `Good`, `Acceptable` or `Bad` |
 | 27 | `EXCEEDS_WHO` | `True` if at least one pollutant exceeds its guideline |
 | 28 | `FLAG_PM25_LOCAL_SPIKE` | `True` for an isolated PM2.5 peak kept for review |
 
@@ -474,7 +477,7 @@ the station does not measure that pollutant (no O3 at station 7, no PM2.5 at sta
   **same day** must not be inputs.
 * **Subset:** all rows for models that accept missing values; `N_POLLUTANTS == 3` when the full vector is
   needed. Excluding `FLAG_PM25_LOCAL_SPIKE` rows is a useful sensitivity test.
-* **Imbalance:** "Mauvais" is 1.5% of the data. Use F1-macro or PR-AUC rather than accuracy, and class
+* **Imbalance:** "Bad" is 1.5% of the data. Use F1-macro or PR-AUC rather than accuracy, and class
   weights or threshold tuning.
 * **Validation:** split by time (earlier years to train, later years to test), not at random, because
   consecutive days are strongly correlated.

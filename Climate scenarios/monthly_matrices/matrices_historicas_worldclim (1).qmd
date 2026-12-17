@@ -1,0 +1,217 @@
+---
+title: "Matrices mensuales históricas de tmax y tmin (WorldClim 2.1)"
+author: "Tu nombre"
+date: today
+lang: es
+format:
+  html:
+    toc: true
+    number-sections: true
+    code-tools: true
+    df-print: paged
+    embed-resources: true
+execute:
+  warning: true
+  message: true
+---
+
+## Objetivo
+
+Este documento extrae los valores de los rásters históricos de WorldClim 2.1 (12 archivos por variable, uno por mes) en los puntos de `estaciones_abiertas_mtl.shp`. Con ellos arma dos matrices, `tmax_hist.csv` y `tmin_hist.csv`, que tienen `mes_num` (1 a 12) en la primera columna y después una columna por región (`nom`). El generador de RMAWGEN usa estas matrices para calcular el cambio climático de cada escenario.
+
+Si un punto cae en una celda sin datos (por ejemplo, sobre el río Saint-Laurent), se le asigna el valor de la **celda con datos más cercana**.
+
+## Paquetes
+
+```{r}
+#| label: paquetes
+
+# Instala terra si falta y lo carga
+if (!requireNamespace("terra", quietly = TRUE)) install.packages("terra")
+library(terra)  # lectura de rásters y vectores, extracción de valores
+```
+
+## Parámetros
+
+```{r}
+#| label: parametros
+
+# Carpeta del proyecto
+carpeta <- path.expand("~/Documents/GitHub/montreal-air-quality-analysis/Climate scenarios/monthly_matrices")
+
+# Mapa de puntos y columna que identifica la región
+ruta_puntos <- file.path(carpeta, "estaciones_abiertas_mtl.shp")
+col_region  <- "nom"
+
+# Carpetas con los 12 rásters mensuales de cada variable
+carpetas_raster <- c(
+  tmax = file.path(carpeta, "wc2.1_30s_tmax"),
+  tmin = file.path(carpeta, "wc2.1_30s_tmin")
+)
+
+# Distancia máxima (en metros) para buscar la celda con datos más cercana
+dist_max_busqueda <- 5000
+```
+
+## Puntos
+
+```{r}
+#| label: puntos
+
+# Lee el shapefile de estaciones
+puntos <- vect(ruta_puntos)
+
+# Comprueba que exista la columna de región
+stopifnot("No existe la columna de región en el shapefile" = col_region %in% names(puntos))
+
+# Nombre de la región de cada punto, sin espacios sobrantes
+region_pts <- trimws(as.character(puntos[[col_region]][, 1]))
+
+# Regiones en el orden en que aparecen en el shapefile
+regiones <- unique(region_pts)
+
+cat("Puntos:", nrow(puntos), "| Regiones:", length(regiones), "\n")
+cat("CRS de los puntos:", crs(puntos, describe = TRUE)$code, "\n")
+regiones
+```
+
+## Lectura de los rásters mensuales
+
+Los archivos se llaman `wc2.1_30s_tmax_1.tif`, …, `wc2.1_30s_tmax_12.tif`, a veces con el mes en dos dígitos (`_01`). El número de mes se toma del final del nombre, y los archivos se ordenan **numéricamente**. Si se ordenaran como texto, el 10 quedaría antes que el 2.
+
+```{r}
+#| label: funcion-leer-raster
+
+leer_raster_mensual <- function(carpeta_var, variable) {
+  # Busca los archivos de la variable que terminan en _<número>.tif
+  patron   <- paste0("_", variable, "_([0-9]{1,2})\\.tif$")
+  archivos <- list.files(carpeta_var, pattern = patron, full.names = TRUE)
+
+  if (length(archivos) != 12) {
+    stop("En ", carpeta_var, " se esperaban 12 archivos de ", variable,
+         " y se encontraron ", length(archivos), ": ",
+         paste(basename(archivos), collapse = ", "))
+  }
+
+  # Extrae el número de mes de cada nombre y ordena de 1 a 12
+  mes <- as.integer(sub(paste0(".*", patron), "\\1", basename(archivos)))
+  archivos <- archivos[order(mes)]
+  stopifnot("Los meses deben ser 1 a 12" = identical(sort(mes), 1:12))
+
+  # Une los 12 archivos en un solo ráster de 12 capas
+  r <- rast(archivos)
+  names(r) <- sprintf("%02d", 1:12)
+
+  cat(variable, ": archivos en orden de mes ->\n  ",
+      paste(basename(archivos), collapse = "\n   "), "\n")
+  r
+}
+```
+
+## Extracción con búsqueda de la celda más cercana
+
+Para cada punto se toma el valor de la celda donde cae. Si esa celda no tiene datos, se buscan las celdas con datos dentro de un radio de `dist_max_busqueda` metros y se usa la más cercana.
+
+```{r}
+#| label: funcion-extraer
+
+extraer_con_vecino <- function(r, pts) {
+  # Valores en la celda de cada punto (una fila por punto, una columna por mes)
+  # terra::extract (y no solo extract) porque tidyr tiene otra función con el
+  # mismo nombre que, si se carga después, tapa a la de terra
+  vals <- as.matrix(terra::extract(r, pts, method = "simple", ID = FALSE))
+
+  # Puntos sin dato en los 12 meses
+  faltan <- which(rowSums(is.na(vals)) == ncol(vals))
+  info <- data.frame(punto = integer(), distancia_m = numeric())
+
+  for (i in faltan) {
+    p <- pts[i]
+
+    # Recorta una zona alrededor del punto para no buscar en todo el ráster.
+    # El margen se pasa a las unidades del ráster (grados si es lon/lat)
+    margen <- if (is.lonlat(r)) dist_max_busqueda / 111000 * 1.5 else dist_max_busqueda * 1.5
+    zona <- crop(r, ext(p) + margen)
+
+    # Celdas de la zona que sí tienen datos (según la primera capa)
+    celdas_ok <- which(!is.na(values(zona[[1]])))
+    if (length(celdas_ok) == 0) {
+      warning("Punto ", i, ": no hay celdas con datos en ", dist_max_busqueda, " m.")
+      next
+    }
+
+    # Distancia en metros del punto a cada celda con datos
+    xy_ok <- xyFromCell(zona, celdas_ok)
+    d <- distance(crds(p), xy_ok, lonlat = is.lonlat(r))
+    k <- which.min(d)
+
+    if (d[k] > dist_max_busqueda) {
+      warning("Punto ", i, ": la celda más cercana está a ", round(d[k]), " m (más que el máximo).")
+      next
+    }
+
+    # Asigna los 12 valores de la celda más cercana
+    vals[i, ] <- values(zona)[celdas_ok[k], ]
+    info <- rbind(info, data.frame(punto = i, distancia_m = round(d[k])))
+  }
+
+  list(vals = vals, rellenados = info)
+}
+```
+
+## Construcción de las matrices
+
+```{r}
+#| label: matrices
+
+construir_matriz <- function(variable) {
+  r <- leer_raster_mensual(carpetas_raster[[variable]], variable)
+
+  # Reproyecta los puntos (EPSG:32188) al CRS del ráster. Para puntos es exacto
+  pts <- if (same.crs(puntos, r)) puntos else project(puntos, crs(r))
+
+  # Extrae los valores, rellenando con la celda más cercana si hace falta
+  res <- extraer_con_vecino(r, pts)
+  if (nrow(res$rellenados) > 0) {
+    cat("\n", variable, ": puntos rellenados con la celda más cercana\n")
+    res$rellenados$region <- region_pts[res$rellenados$punto]
+    print(res$rellenados)
+  }
+
+  # Promedia los puntos de cada región (si una región tiene uno solo, queda igual)
+  medias <- sapply(regiones, function(reg)
+    colMeans(res$vals[region_pts == reg, , drop = FALSE], na.rm = TRUE))
+
+  # 'medias' ya tiene filas = meses y columnas = regiones
+  out <- data.frame(mes_num = 1:12, round(medias, 3), check.names = FALSE)
+  rownames(out) <- NULL
+  out
+}
+
+tmax_hist <- construir_matriz("tmax")
+tmin_hist <- construir_matriz("tmin")
+```
+
+### Revisión
+
+```{r}
+#| label: revision
+
+tmax_hist
+tmin_hist
+
+# Controles básicos: sin NA y tmax siempre mayor que tmin
+cat("NA en tmax_hist:", sum(is.na(tmax_hist[-1])), "\n")
+cat("NA en tmin_hist:", sum(is.na(tmin_hist[-1])), "\n")
+cat("Casillas con tmax <= tmin:", sum(tmax_hist[-1] <= tmin_hist[-1]), "\n")
+```
+
+## Guardado
+
+```{r}
+#| label: guardar
+
+write.csv(tmax_hist, file.path(carpeta, "tmax_hist.csv"), row.names = FALSE, fileEncoding = "UTF-8")
+write.csv(tmin_hist, file.path(carpeta, "tmin_hist.csv"), row.names = FALSE, fileEncoding = "UTF-8")
+cat("Guardadas: tmax_hist.csv y tmin_hist.csv en", carpeta, "\n")
+```

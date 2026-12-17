@@ -1,0 +1,546 @@
+---
+title: "Generador estocástico de temperatura máxima y mínima"
+subtitle: "Calibración 1983–2000 · Simulación 2041–2060 · Escenarios 245, 370 y 585"
+author: "Tu nombre"
+date: today
+lang: es
+format:
+  html:
+    toc: true
+    toc-depth: 2
+    number-sections: true
+    code-tools: true
+    df-print: paged
+    embed-resources: true
+execute:
+  warning: true
+  message: true
+---
+
+## Objetivo
+
+Este documento usa **RMAWGEN** para generar series diarias sintéticas de **temperatura máxima y mínima** para cada región, en el periodo **2041–2060** y bajo tres escenarios de cambio climático (245, 370 y 585).
+
+-   **Calibración:** el modelo aprende la variabilidad diaria y la relación entre regiones a partir de los datos diarios observados de 1983 a 2000.
+-   **Matrices mensuales que se usan:**
+    -   observadas de las estaciones: `tmax_mensual_por_region_1983_2000.csv` y `tmin_…`;
+    -   históricas de WorldClim (1970–2000): `tmax_hist.csv` y `tmin_hist.csv`;
+    -   futuras de cada escenario: `tmax_245.csv`, `tmin_245.csv`, etc.
+-   **Sin precipitación ni variables exógenas.**
+
+### Cómo se combinan las matrices
+
+El parámetro `metodo` decide qué matrices recibe el generador:
+
+| `metodo` | Clima base (entrenamiento) | Clima futuro (simulación) |
+|----------------|-------------------------|--------------------------------|
+| `"raster"` (el que usa este documento) | histórico WorldClim | futuro WorldClim tal cual |
+| `"delta"` | observado | observado + (futuro − histórico WorldClim) |
+
+**Por qué `"raster"` no arrastra el sesgo de WorldClim.** RMAWGEN calcula las anomalías diarias como *observado − clima base* y no las centra en cero. Si WorldClim histórico está, por ejemplo, 1.3 °C más cálido que las estaciones, las anomalías quedan centradas en −1.3 °C. Al generar, el paquete devuelve las anomalías sintéticas a la distribución de las originales, así que conserva esa desviación, y luego les suma el clima futuro. En promedio:
+
+> generado ≈ (observado − histórico) + futuro = **observado + (futuro − histórico)**
+
+Es decir, el método delta queda aplicado **dentro** del generador. Por eso la validación compara las series generadas con ese **clima esperado**, observado + (futuro − histórico), y no con el ráster futuro sin corregir.
+
+A diferencia del script original, que repetía el mismo código para cada escenario, aquí la generación está en **una función** que se aplica a los tres escenarios con un bucle. Los datos y las matrices base se leen una sola vez.
+
+## Paquetes
+
+```{r}
+#| label: paquetes
+
+# Paquetes que usa el documento
+paquetes <- c("dplyr", "tidyr", "zoo", "RMAWGEN")
+
+# Instala solo los que falten
+nuevos <- paquetes[!(paquetes %in% installed.packages()[, "Package"])]
+if (length(nuevos) > 0) install.packages(nuevos)
+
+library(dplyr)    # manipulación de tablas
+library(tidyr)    # cambiar la forma de las tablas (largo <-> ancho)
+library(zoo)      # interpolar días sin dato
+library(RMAWGEN)  # generador estocástico de clima
+
+# RMAWGEN carga otros paquetes que también tienen una función select();
+# así nos aseguramos de usar siempre la de dplyr
+select <- dplyr::select
+```
+
+## Parámetros
+
+Edita estos valores antes de renderizar.
+
+```{r}
+#| label: parametros
+
+# ---- Rutas -------------------------------------------------------------------
+carpeta <- "~/Documents/GitHub/montreal-air-quality-analysis/Climate scenarios/daily_baseline"
+
+# Datos diarios observados por región (salida del script de medias diarias)
+archivo_diario <- file.path(carpeta, "medias_diarias_por_region_1983_2000.csv")
+
+# Matrices mensuales observadas de las estaciones (1983-2000)
+archivo_tx_obs <- file.path(carpeta, "tmax_mensual_por_region_1983_2000.csv")
+archivo_tn_obs <- file.path(carpeta, "tmin_mensual_por_region_1983_2000.csv")
+
+# Matrices mensuales históricas de WorldClim (salida de matrices_historicas_worldclim.qmd)
+archivo_tx_hist <- "~/Documents/GitHub/montreal-air-quality-analysis/Climate scenarios/monthly_matrices/tmax_hist.csv"
+archivo_tn_hist <- "~/Documents/GitHub/montreal-air-quality-analysis/Climate scenarios/monthly_matrices/tmin_hist.csv"
+
+# Cómo se combinan las matrices (ver la tabla del Objetivo):
+#   "raster" -> base = histórico WorldClim; futuro = futuro WorldClim tal cual
+#   "delta"  -> base = observado; futuro = observado + (futuro - histórico)
+metodo <- "raster"
+
+# Carpeta donde están las matrices futuras (tmax_245.csv, tmin_245.csv, ...).
+# Si están en una subcarpeta, por ejemplo "matrices_escenarios", cámbialo así:
+# carpeta_futuro <- file.path(carpeta, "matrices_escenarios")
+carpeta_futuro <- "~/Documents/GitHub/montreal-air-quality-analysis/Climate scenarios/monthly_matrices"
+
+# Carpeta donde se guardarán los resultados
+carpeta_salida <- "~/Documents/GitHub/montreal-air-quality-analysis/Climate scenarios/synthetic_series"
+
+# ---- Periodos ----------------------------------------------------------------
+year_min <- 1983   # inicio de la calibración
+year_max <- 2000   # fin de la calibración
+year_min_sim <- 2041   # inicio de la simulación
+year_max_sim <- 2060   # fin de la simulación
+
+# ---- Escenarios --------------------------------------------------------------
+escenarios <- c("245", "370", "585")
+
+# ---- Parámetros del generador (iguales a los del script original) ------------
+p_temp      <- 6   # orden de autorregresión: los 6 días previos (una semana)
+n_GPCA_iter <- 5   # iteraciones de Gaussianización (GPCA) de las variables
+n_GPCA_iteration_residuals <- 5  # iteraciones GPCA de los residuos del VAR
+semilla     <- 12345   # semilla para que los resultados sean reproducibles
+
+# ---- Relleno de días sin dato en la serie observada --------------------------
+# RMAWGEN necesita series completas. Los huecos de hasta 'max_hueco' días
+# seguidos se rellenan por interpolación lineal.
+max_hueco <- 7
+```
+
+## Datos diarios observados
+
+El archivo de medias diarias está en formato largo (una fila por región y día). RMAWGEN necesita una tabla por variable con las columnas `month`, `day`, `year` y después una columna por región.
+
+```{r}
+#| label: leer-diarios
+
+# Lee la tabla de medias diarias (UTF-8 para conservar acentos)
+diario <- read.csv(archivo_diario, stringsAsFactors = FALSE,
+                   check.names = FALSE, fileEncoding = "UTF-8")
+
+# Convierte la fecha de texto a tipo Date y quita espacios en los nombres
+diario <- diario |>
+  mutate(fecha  = as.Date(fecha),
+         region = trimws(region)) |>
+  filter(fecha >= as.Date(paste0(year_min, "-01-01")),
+         fecha <= as.Date(paste0(year_max, "-12-31")))
+
+# Lista de regiones, en orden alfabético
+regiones <- sort(unique(diario$region))
+cat("Regiones en los datos diarios:", length(regiones), "\n")
+print(regiones)
+```
+
+### Códigos de región
+
+Los nombres de las regiones pueden tener espacios, acentos o guiones, y RMAWGEN los usa como nombres de columna. Para evitar problemas, durante la generación cada región se identifica con un código simple (`R01`, `R02`, …). Al final se recuperan los nombres reales.
+
+```{r}
+#| label: codigos
+
+# Tabla de equivalencias código <-> nombre de región
+codigos <- data.frame(codigo = sprintf("R%02d", seq_along(regiones)),
+                      region = regiones,
+                      stringsAsFactors = FALSE)
+codigos
+
+# Vector de estaciones que se pasa a RMAWGEN
+stations <- codigos$codigo
+```
+
+### Tablas de tmax y tmin en formato RMAWGEN
+
+```{r}
+#| label: formato-rmawgen
+
+# Todas las fechas del periodo de calibración (para detectar días faltantes)
+fechas_cal <- seq(as.Date(paste0(year_min, "-01-01")),
+                  as.Date(paste0(year_max, "-12-31")), by = "day")
+
+# Función que convierte una variable (tmax o tmin) al formato de RMAWGEN:
+# month, day, year, R01, R02, ...
+a_formato_rmawgen <- function(variable) {
+  ancho <- diario |>
+    left_join(codigos, by = "region") |>          # añade el código de cada región
+    select(fecha, codigo, valor = all_of(variable)) |>
+    pivot_wider(names_from = codigo, values_from = valor)  # una columna por región
+
+  # Une con la secuencia completa de fechas: si falta algún día,
+  # aparece como fila con NA en vez de desaparecer
+  ancho <- data.frame(fecha = fechas_cal) |>
+    left_join(ancho, by = "fecha")
+
+  # Añade month, day y year y las coloca al inicio, como espera RMAWGEN
+  ancho |>
+    mutate(month = as.integer(format(fecha, "%m")),
+           day   = as.integer(format(fecha, "%d")),
+           year  = as.integer(format(fecha, "%Y"))) |>
+    select(month, day, year, all_of(stations)) |>
+    as.data.frame()
+}
+
+obs_tmax <- a_formato_rmawgen("tmax")
+obs_tmin <- a_formato_rmawgen("tmin")
+
+head(obs_tmax)
+```
+
+### Revisión y relleno de días sin dato
+
+```{r}
+#| label: rellenar-huecos
+
+# Cuenta los NA por región antes del relleno
+na_antes <- data.frame(codigo  = stations,
+                       tmax_NA = colSums(is.na(obs_tmax[stations])),
+                       tmin_NA = colSums(is.na(obs_tmin[stations])))
+
+# Interpola linealmente los huecos de hasta max_hueco días seguidos.
+# rule = 2 rellena también los extremos de la serie con el valor más cercano.
+rellenar <- function(df) {
+  df[stations] <- lapply(df[stations], function(x)
+    zoo::na.approx(x, maxgap = max_hueco, rule = 2, na.rm = FALSE))
+  df
+}
+obs_tmax <- rellenar(obs_tmax)
+obs_tmin <- rellenar(obs_tmin)
+
+# Cuenta los NA que quedan después del relleno
+na_antes$tmax_NA_final <- colSums(is.na(obs_tmax[stations]))
+na_antes$tmin_NA_final <- colSums(is.na(obs_tmin[stations]))
+na_antes |> left_join(codigos, by = "codigo")
+
+# Si quedan huecos más largos que max_hueco, se detiene: hay que revisarlos
+if (any(is.na(obs_tmax[stations])) || any(is.na(obs_tmin[stations]))) {
+  stop("Quedan días sin dato tras el relleno. Aumenta 'max_hueco' o revisa esas regiones.")
+}
+
+# Comprueba que tmax sea siempre >= tmin; si algún día no lo es,
+# intercambia los valores (suele ser un error del dato original)
+invertidos <- obs_tmax[stations] < obs_tmin[stations]
+cat("Días con tmax < tmin (se intercambian):", sum(invertidos), "\n")
+if (any(invertidos)) {
+  tx <- as.matrix(obs_tmax[stations]); tn <- as.matrix(obs_tmin[stations])
+  obs_tmax[stations][invertidos] <- tn[invertidos]
+  obs_tmin[stations][invertidos] <- tx[invertidos]
+}
+```
+
+## Matrices mensuales
+
+Todas las matrices tienen 12 filas (meses) y una columna por región. RMAWGEN las usa por posición, así que aquí se garantiza que **las columnas estén en el mismo orden que `stations`** en todas ellas.
+
+```{r}
+#| label: funcion-matrices
+
+# Lee una matriz mensual (mes_num + regiones) y la devuelve como matriz numérica
+# de 12 filas, con las columnas ordenadas según 'regiones' y renombradas con
+# los códigos R01, R02, ...
+leer_matriz <- function(archivo) {
+  if (!file.exists(archivo)) stop("No existe el archivo: ", archivo)
+
+  m <- read.csv(archivo, check.names = FALSE, stringsAsFactors = FALSE,
+                fileEncoding = "UTF-8")
+  names(m) <- trimws(names(m))
+  m <- m[order(m$mes_num), ]   # asegura el orden de enero a diciembre
+
+  # Comprueba que todas las regiones de los datos diarios estén en la matriz
+  faltan <- setdiff(regiones, names(m))
+  if (length(faltan) > 0) {
+    stop("En ", basename(archivo), " faltan estas regiones: ",
+         paste(faltan, collapse = ", "),
+         "\nRegiones del archivo: ", paste(setdiff(names(m), "mes_num"), collapse = ", "))
+  }
+
+  # Selecciona las regiones en el orden correcto y las pasa a matriz
+  mat <- as.matrix(m[, regiones])
+  stopifnot("La matriz debe tener 12 filas" = nrow(mat) == 12)
+  colnames(mat) <- stations
+  rownames(mat) <- 1:12
+  mat
+}
+```
+
+### Matrices observadas, históricas y clima base
+
+```{r}
+#| label: matrices-base
+
+# Comprueba que el método sea uno de los dos permitidos
+stopifnot("metodo debe ser \"delta\" o \"raster\"" = metodo %in% c("delta", "raster"))
+
+# Matrices observadas de las estaciones
+TX_OBS <- leer_matriz(archivo_tx_obs)
+TN_OBS <- leer_matriz(archivo_tn_obs)
+
+# Matrices históricas de WorldClim
+TX_HIST <- leer_matriz(archivo_tx_hist)
+TN_HIST <- leer_matriz(archivo_tn_hist)
+
+# Clima base con el que se entrena el generador, según el método
+if (metodo == "delta") {
+  TX_CLIMATE <- TX_OBS
+  TN_CLIMATE <- TN_OBS
+} else {
+  TX_CLIMATE <- TX_HIST
+  TN_CLIMATE <- TN_HIST
+}
+
+cat("Método:", metodo, "\n\n")
+cat("Clima base de tmax:\n"); print(round(TX_CLIMATE, 2))
+cat("\nClima base de tmin:\n"); print(round(TN_CLIMATE, 2))
+
+# Diferencia media entre WorldClim histórico y las estaciones (sesgo de la fuente).
+# Con cualquiera de los dos métodos este sesgo no pasa a las series generadas:
+# con "raster" queda dentro de las anomalías y RMAWGEN lo compensa al generar.
+cat("\nDiferencia media WorldClim histórico - observado:",
+    "tmax =", round(mean(TX_HIST - TX_OBS), 2), "°C |",
+    "tmin =", round(mean(TN_HIST - TN_OBS), 2), "°C\n")
+```
+
+## Función de generación
+
+Esta función hace todo el proceso de un escenario: lee sus matrices futuras, ejecuta el generador y devuelve las series diarias con fechas y nombres de región reales.
+
+```{r}
+#| label: funcion-generacion
+
+generar_escenario <- function(esc) {
+
+  # ---- 1. Matrices futuras del escenario ------------------------------------
+  TX_FUT <- leer_matriz(file.path(carpeta_futuro, paste0("tmax_", esc, ".csv")))
+  TN_FUT <- leer_matriz(file.path(carpeta_futuro, paste0("tmin_", esc, ".csv")))
+
+  if (metodo == "delta") {
+    # Cambio proyectado (futuro - histórico, misma fuente) sumado al observado
+    TX_CLIMATE_SIM <- TX_OBS + (TX_FUT - TX_HIST)
+    TN_CLIMATE_SIM <- TN_OBS + (TN_FUT - TN_HIST)
+  } else {
+    # Futuro tal cual
+    TX_CLIMATE_SIM <- TX_FUT
+    TN_CLIMATE_SIM <- TN_FUT
+  }
+
+  # Clima que se espera en las series generadas, con cualquiera de los dos
+  # métodos: observado + cambio proyectado (futuro - histórico).
+  # Con "delta" coincide con lo que recibe el generador; con "raster" es el
+  # resultado de la corrección que RMAWGEN hace internamente.
+  TX_ESPERADO <- TX_OBS + (TX_FUT - TX_HIST)
+  TN_ESPERADO <- TN_OBS + (TN_FUT - TN_HIST)
+
+  cat("Cambio medio anual del escenario", esc, ":",
+      "tmax =", round(mean(TX_FUT - TX_HIST), 2), "°C |",
+      "tmin =", round(mean(TN_FUT - TN_HIST), 2), "°C\n")
+
+  # ---- 2. Semilla: la misma en cada escenario, para que sean comparables -----
+  set.seed(semilla)
+
+  # ---- 3. Generador de temperatura de RMAWGEN --------------------------------
+  # - station: códigos de las regiones
+  # - Tx_all / Tn_all: datos diarios observados para calibrar
+  # - year_min / year_max: periodo de calibración
+  # - year_min_sim / year_max_sim: periodo que se va a generar
+  # - p: orden del modelo autorregresivo (VAR)
+  # - n_GPCA_iteration*: iteraciones de la Gaussianización
+  # - exogen = NULL: sin variables exógenas (sin precipitación)
+  # - sample = "monthly": la normalización se hace mes a mes
+  # - mean_climate_*: clima mensual base; mean_climate_*_sim: clima del escenario
+  gen <- ComprehensiveTemperatureGenerator(
+    station        = stations,
+    Tx_all         = obs_tmax,
+    Tn_all         = obs_tmin,
+    year_min       = year_min,
+    year_max       = year_max,
+    year_min_sim   = year_min_sim,
+    year_max_sim   = year_max_sim,
+    p              = p_temp,
+    n_GPCA_iteration           = n_GPCA_iter,
+    n_GPCA_iteration_residuals = n_GPCA_iteration_residuals,
+    exogen         = NULL,
+    exogen_sim     = NULL,
+    sample         = "monthly",
+    mean_climate_Tx     = TX_CLIMATE,
+    mean_climate_Tn     = TN_CLIMATE,
+    mean_climate_Tx_sim = TX_CLIMATE_SIM,
+    mean_climate_Tn_sim = TN_CLIMATE_SIM
+  )
+
+  # ---- 4. Series generadas ---------------------------------------------------
+  tx <- as.data.frame(gen$output$Tx_gen)
+  tn <- as.data.frame(gen$output$Tn_gen)
+
+  # Fechas del periodo simulado (RMAWGEN incluye los 29 de febrero)
+  fechas_sim <- seq(as.Date(paste0(year_min_sim, "-01-01")),
+                    as.Date(paste0(year_max_sim, "-12-31")), by = "day")
+  if (nrow(tx) != length(fechas_sim)) {
+    stop("El número de días generados (", nrow(tx),
+         ") no coincide con el periodo simulado (", length(fechas_sim), ").")
+  }
+
+  # Recupera los nombres reales de las regiones y añade la fecha
+  colnames(tx) <- regiones
+  colnames(tn) <- regiones
+  tx <- data.frame(fecha = fechas_sim, tx, check.names = FALSE)
+  tn <- data.frame(fecha = fechas_sim, tn, check.names = FALSE)
+
+  # Devuelve las series generadas, las matrices que recibió el generador
+  # y el clima esperado (para la validación)
+  list(tmax_gen = tx, tmin_gen = tn,
+       TX_CLIMATE_SIM = TX_CLIMATE_SIM, TN_CLIMATE_SIM = TN_CLIMATE_SIM,
+       TX_ESPERADO = TX_ESPERADO, TN_ESPERADO = TN_ESPERADO)
+}
+```
+
+## Generación de los tres escenarios
+
+```{r}
+#| label: generacion
+
+# Lista donde se guardan los resultados, con nombres "245", "370", "585"
+resultados <- list()
+
+for (esc in escenarios) {
+  cat("\n==== Escenario", esc, "====\n")
+  resultados[[esc]] <- generar_escenario(esc)
+  cat("Generados", nrow(resultados[[esc]]$tmax_gen), "días para",
+      length(regiones), "regiones.\n")
+}
+```
+
+## Validación
+
+Para cada escenario se compara la media mensual de las series generadas con el **clima esperado**, observado + (futuro − histórico). Se revisan tres variables:
+
+-   **tm**, la temperatura media (tmax + tmin)/2. Es la que RMAWGEN controla directamente con las matrices (`option = 2`), así que su diferencia debería ser pequeña, del orden de décimas de grado.
+-   **tmax** y **tmin**. Con `option = 2`, la amplitud térmica diaria (tmax − tmin) se toma de los datos observados. Si un escenario calienta más la tmin que la tmax, la tmax generada queda un poco por encima de la esperada y la tmin un poco por debajo. Su diferencia es igual a la mitad del cambio de amplitud que proyecta el escenario.
+
+```{r}
+#| label: validacion
+
+# Calcula la media mensual de una serie generada (fecha + regiones)
+media_mensual_gen <- function(df) {
+  df |>
+    mutate(mes_num = as.integer(format(fecha, "%m"))) |>
+    group_by(mes_num) |>
+    summarise(across(all_of(regiones), mean), .groups = "drop") |>
+    select(-mes_num) |>
+    as.matrix()
+}
+
+# Tabla resumen: diferencia generado - esperado, media y máxima (absolutas),
+# por escenario y variable (tm = temperatura media)
+validacion <- do.call(rbind, lapply(escenarios, function(esc) {
+  r  <- resultados[[esc]]
+  tx <- media_mensual_gen(r$tmax_gen)
+  tn <- media_mensual_gen(r$tmin_gen)
+
+  dif_tx <- tx - r$TX_ESPERADO
+  dif_tn <- tn - r$TN_ESPERADO
+  dif_tm <- (tx + tn) / 2 - (r$TX_ESPERADO + r$TN_ESPERADO) / 2
+
+  data.frame(escenario = esc,
+             variable  = c("tm", "tmax", "tmin"),
+             dif_media     = round(c(mean(dif_tm), mean(dif_tx), mean(dif_tn)), 3),
+             dif_media_abs = round(c(mean(abs(dif_tm)), mean(abs(dif_tx)), mean(abs(dif_tn))), 3),
+             dif_max_abs   = round(c(max(abs(dif_tm)),  max(abs(dif_tx)),  max(abs(dif_tn))), 3))
+}))
+validacion
+```
+
+```{r}
+#| label: grafica-validacion
+#| fig-width: 9
+#| fig-height: 5
+#| fig-cap: "Ciclo anual medio de tmax y tmin: observado 1983–2000 y generado 2041–2060 (promedio de todas las regiones)"
+
+# Ciclo anual promedio de todas las regiones, observado y por escenario.
+# La referencia es el observado de las estaciones (no WorldClim histórico),
+# porque las series generadas parten de ese clima
+ciclo <- function(mat) rowMeans(mat)
+colores <- c("Observado 1983-2000" = "black", "245" = "#F69320",
+             "370" = "#DF0000", "585" = "#980002")
+
+par(mfrow = c(1, 2), mar = c(4, 4, 2, 1))
+for (v in c("tmax", "tmin")) {
+  base <- if (v == "tmax") TX_OBS else TN_OBS
+  gens <- lapply(escenarios, function(e) ciclo(media_mensual_gen(resultados[[e]][[paste0(v, "_gen")]])))
+  rango <- range(c(ciclo(base), unlist(gens)))
+  plot(1:12, ciclo(base), type = "b", pch = 19, col = colores[1], ylim = rango,
+       xlab = "Mes", ylab = "°C", main = v, xaxt = "n")
+  axis(1, at = 1:12)
+  for (i in seq_along(escenarios)) {
+    lines(1:12, gens[[i]], type = "b", pch = 19, col = colores[escenarios[i]])
+  }
+  legend("topleft", legend = names(colores), col = colores, pch = 19, bty = "n", cex = 0.8)
+}
+```
+
+## Guardado
+
+Para cada escenario se guardan:
+
+-   `temp_<escenario>_2041_2060.rda`: lista con `tmax_gen` y `tmin_gen`, como en el script original.
+-   `tmax_gen_<escenario>_2041_2060.csv` y `tmin_gen_<escenario>_2041_2060.csv`: las mismas series en CSV, con la columna `fecha` y una columna por región.
+-   `tmax_clima_entrada_<escenario>_<metodo>.csv` y `tmin_…`: la matriz mensual futura que recibió el generador. Con `"raster"` es el ráster futuro tal cual.
+-   `tmax_clima_esperado_<escenario>.csv` y `tmin_…`: el clima esperado en las series generadas, observado + (futuro − histórico). Es la matriz que conviene reportar como clima futuro de cada escenario.
+
+```{r}
+#| label: guardado
+
+# Crea la carpeta de salida si no existe
+dir.create(carpeta_salida, showWarnings = FALSE, recursive = TRUE)
+
+periodo <- paste0(year_min_sim, "_", year_max_sim)
+
+for (esc in escenarios) {
+  r <- resultados[[esc]]
+
+  # Archivo .rda con la lista de resultados del escenario
+  results_temp <- list(tmax_gen = r$tmax_gen, tmin_gen = r$tmin_gen)
+  save(results_temp,
+       file = file.path(carpeta_salida, paste0("temp_", esc, "_", periodo, ".rda")))
+
+  # Archivos .csv de cada variable
+  write.csv(r$tmax_gen, file.path(carpeta_salida, paste0("tmax_gen_", esc, "_", periodo, ".csv")),
+            row.names = FALSE, fileEncoding = "UTF-8")
+  write.csv(r$tmin_gen, file.path(carpeta_salida, paste0("tmin_gen_", esc, "_", periodo, ".csv")),
+            row.names = FALSE, fileEncoding = "UTF-8")
+
+  # Matrices mensuales del escenario, para dejar registro:
+  # - entrada: lo que recibió el generador
+  # - esperado: observado + (futuro - histórico)
+  # Se guardan con los nombres reales de las regiones en lugar de los códigos
+  guardar_matriz <- function(m, archivo) {
+    colnames(m) <- regiones
+    write.csv(data.frame(mes_num = 1:12, round(m, 3), check.names = FALSE),
+              file.path(carpeta_salida, archivo), row.names = FALSE, fileEncoding = "UTF-8")
+  }
+  guardar_matriz(r$TX_CLIMATE_SIM, paste0("tmax_clima_entrada_", esc, "_", metodo, ".csv"))
+  guardar_matriz(r$TN_CLIMATE_SIM, paste0("tmin_clima_entrada_", esc, "_", metodo, ".csv"))
+  guardar_matriz(r$TX_ESPERADO,    paste0("tmax_clima_esperado_", esc, ".csv"))
+  guardar_matriz(r$TN_ESPERADO,    paste0("tmin_clima_esperado_", esc, ".csv"))
+
+  cat("Escenario", esc, "guardado.\n")
+}
+
+# Archivo maestro con los tres escenarios juntos
+master <- lapply(resultados, function(r) list(tmax_gen = r$tmax_gen, tmin_gen = r$tmin_gen))
+save(master, file = file.path(carpeta_salida, paste0("master_temp_", periodo, ".rda")))
+
+cat("\nResultados en:", normalizePath(carpeta_salida), "\n")
+```
