@@ -91,7 +91,7 @@ The analysis covers the **9 sectors of the current network**, one per open stati
 >
 > The columns `SECTOR_STATION`, `SECTOR_NAME` and `DATA_SOURCE` record the sector each row represents. Details in [`data_preparation.md`](RSQA%20-%20Multi-Polluants%20(en%20continu)/data_preparation.md) (section 4).
 
-![Air quality monitoring stations in Montréal](img/initial_map_mtl.png)
+![Air quality monitoring stations in Montréal](img/initial_map_mtl.jpg)
 
 *Monitoring stations across the Montréal agglomeration by status: closed (fermé), historically closed (fermé-historique), open (ouvert) and temperature-only (temp).*
 
@@ -168,7 +168,7 @@ Each chart was chosen with ***The Graphic Continuum*** (Schwabish & Ribecca), wh
 
 ![Exceedance rate by sector](RSQA%20-%20Multi-Polluants%20(en%20continu)/figures/12_geospatial_station_map.png)
 
-*Share of days above at least one WHO guideline, by sector.*
+*Share of days above at least one WHO guideline, by zone of influence of each station (2013–2025).*
 
 ![Share of days above a WHO guideline by year and month](RSQA%20-%20Multi-Polluants%20(en%20continu)/figures/06_time_calendar_heatmap.png)
 
