@@ -194,13 +194,27 @@ Daily files for each of the 9 sectors (`at_data_<station>.csv`, 2,922 days from 
 
 ## Prediction model
 
-Notebook: [`03_classification_models.ipynb`](Joined%20data%20(air%20quality%20%2B%20atmospheric)/03_classification_models.ipynb). Three models classify each
-sector-day as *Good*, *Acceptable* or *Bad* from the weather, the calendar and the sector (21 inputs, no
-pollutant values). They are trained on 2013–2018 and tested once on **2019–2020**.
+Notebook: [`03_classification_models.ipynb`](Joined%20data%20(air%20quality%20%2B%20atmospheric)/03_classification_models.ipynb). Three models (logistic
+regression, random forest and gradient boosting) learn the type of each sector-day from the weather, the
+calendar and the sector (21 inputs, no pollutant values). They are trained on 2013–2018 and tested once on
+**2019–2020**.
+
+**Two questions to train, one to predict.** The models were trained and compared on two questions:
+
+| Question | Target | Classes | Macro F1 (logistic regression · random forest · gradient boosting) |
+|---|---|---|---|
+| **A.** How polluted was the day? | `TIPO_DIA` | *Good* / *Acceptable* / *Bad* | 0.46 · 0.57 · 0.54 |
+| **B.** Did the day exceed at least one WHO guideline? | `EXCEEDS_WHO` | No / Yes | 0.67 · 0.74 · 0.74 |
+
+Question B is easier for the models, and both questions point to the same variables (temperature, humidity
+and wind). **The projection 2041–2060 uses only question A**, because it contains question B and says more:
+a day above a guideline is an *Acceptable* or *Bad* day, so question A gives both the share of days above a
+guideline and the share of *Bad* days (the two numbers of each zone in the maps). Question B cannot tell an
+*Acceptable* day from a *Bad* one. The confusion matrices and the reasons below refer to question A.
 
 ![Confusion matrices of the three models on 2019–2020](<Joined%20data%20(air%20quality%20%2B%20atmospheric)/figures/09_confusion_question_a.png>)
 
-*Confusion matrices on 2019–2020. Each row is the real type of day and each column the type the model
+*Confusion matrices of question A on 2019–2020. Each row is the real type of day and each column the type the model
 predicted; the diagonal holds the days classified correctly (% of each real class, number of days in brackets).*
 
 | Model | Macro F1 | *Bad* days found | *Acceptable* days found | *Good* days found |
