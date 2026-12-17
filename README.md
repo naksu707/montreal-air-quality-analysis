@@ -202,7 +202,7 @@ limitations: [`Joined data (air quality + atmospheric)/README.md`](Joined%20data
 
 **Maps by zone of influence of each station.** Each map shows the share of days predicted above at least one
 WHO guideline. The control 2013–2020 is the baseline: the same models fed with the observed temperatures. The
-four maps share **one colour scale** (25–50%, yellow → orange → red), so a zone that turns more orange or red
+four maps share **one colour scale** (30–50%, yellow → orange → red), so a zone that turns more orange or red
 gains polluted days. In the scenario maps the change against the control is written in brackets. The models predict
 more polluted days than really happen, so the change, not the level, is the value to read. Maps and script in
 [`maps/`](maps/).
@@ -217,7 +217,7 @@ more polluted days than really happen, so the change, not the level, is the valu
 Sainte-Anne-de-Bellevue and Anjou. The three scenarios draw almost the same map.*
 
 > **Note on the colour scales.** The observed map of the exploratory analysis (figure 12) uses a 10–50% scale,
-> because the measured shares go from 13% to 34%. The four maps above use a 25–50% scale, because the predicted
+> because the measured shares go from 13% to 34%. The four maps above use a 30–50% scale, because the predicted
 > shares go from 34% to 46%; the narrower range makes the change between the control and each scenario easier
 > to see. The colours of figure 12 and of these maps are therefore not comparable with each other.
 
