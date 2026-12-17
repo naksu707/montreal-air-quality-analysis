@@ -3,7 +3,7 @@
 Draws the exceedance maps by zone of influence of each monitoring station.
 
 Maps (PNG and PDF, in this folder):
-    exceedance_zones_observed_2013_2025  -> observed share of days above at least one WHO guideline (RSQA data)
+    exceedance_zones_control_2013_2020   -> share predicted by the models for 2013-2020 (control, the baseline)
     exceedance_zones_ssp245_2041_2060    -> share predicted for 2041-2060, scenario SSP2-4.5
     exceedance_zones_ssp370_2041_2060    -> same, scenario SSP3-7.0
     exceedance_zones_ssp585_2041_2060    -> same, scenario SSP5-8.5
@@ -11,14 +11,14 @@ Maps (PNG and PDF, in this folder):
 Inputs:
     zones/zonas_influencia_estaciones_medicion.shp (+ .dbf)        zone of influence of each open station
     ../RSQA - liste des stations/limites-administratives-agglomeration-nad83.geojson
-    ../RSQA - Multi-Polluants (en continu)/rsqa_daily_clean.csv   observed map
     ../Joined data (air quality + atmospheric)/future_exceedance_by_sector.csv
-        scenario maps; written by 05_future_projection_full_model.ipynb (one logistic regression per sector,
+        written by 05_future_projection_full_model.ipynb (one logistic regression per sector,
         battery of synthetic data, mean of 10 realizations)
 
-The scenario maps show model predictions. The models predict more Acceptable and Bad days than really happen
-(balanced class weights), so their levels are higher than the observed map; the label of each zone gives the
-change against the model's own control 2013-2020, which is the value to interpret.
+All four maps show model predictions and share one colour scale (yellow -> orange -> red), so the change
+between the control and each scenario is visible. The models predict more Acceptable and Bad days than really
+happen (balanced class weights), so the levels are higher than the observed ones; the change against the
+control 2013-2020, written in brackets in each scenario label, is the value to interpret.
 
 Only numpy, pandas and matplotlib are needed: the shapefile is read with the small reader below.
 
@@ -37,7 +37,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-from matplotlib.colors import BoundaryNorm, ListedColormap
+from matplotlib.colors import LinearSegmentedColormap, Normalize
 from matplotlib.patches import Polygon
 
 HERE = Path(__file__).resolve().parent
@@ -45,11 +45,12 @@ REPO = HERE.parent
 ZONES_SHP = HERE / "zones" / "zonas_influencia_estaciones_medicion.shp"
 ZONES_DBF = HERE / "zones" / "zonas_influencia_estaciones_medicion.dbf"
 BOUNDARIES = REPO / "RSQA - liste des stations" / "limites-administratives-agglomeration-nad83.geojson"
-OBSERVED = REPO / "RSQA - Multi-Polluants (en continu)" / "rsqa_daily_clean.csv"
 FUTURE = REPO / "Joined data (air quality + atmospheric)" / "future_exceedance_by_sector.csv"
 
 SCENARIOS = {"SSP2-4.5": "ssp245", "SSP3-7.0": "ssp370", "SSP5-8.5": "ssp585"}
-COLORS = ["#fde0c8", "#fbbf94", "#f69a5e", "#e8743a", "#c8501f", "#9c3410", "#6e2109"]
+CMAP = LinearSegmentedColormap.from_list("yellow_orange_red", ["#FFE94D", "#FF9A1F", "#FF1A1A"])
+SCALE = (32.0, 48.0)          # common colour scale for the four maps, % of days
+TICKS = list(range(32, 49, 2))
 TEXT = "#1F3B2A"
 
 # Label position (offset in degrees) and alignment for each station number
@@ -104,10 +105,10 @@ def read_dbf(path: Path) -> list[dict[str, str]]:
 # Drawing
 # ---------------------------------------------------------------------------
 
-def draw(values: dict[int, float], labels: dict[int, str], bounds: list[float], title: str,
+def draw(values: dict[int, float], labels: dict[int, str], title: str,
          legend: str, out_name: str, zones, rows, boundaries) -> None:
-    cmap = ListedColormap(COLORS[:len(bounds) - 1])
-    norm = BoundaryNorm(bounds, cmap.N)
+    cmap = CMAP
+    norm = Normalize(*SCALE)
     fig, ax = plt.subplots(figsize=(8, 7.6))
 
     for feature in boundaries["features"]:
@@ -138,7 +139,7 @@ def draw(values: dict[int, float], labels: dict[int, str], bounds: list[float], 
     ax.set_ylim(45.39, 45.71)
     ax.set_title(title, fontsize=12, fontweight="bold", color=TEXT)
     cax = fig.add_axes([0.25, 0.08, 0.5, 0.025])
-    cb = fig.colorbar(plt.cm.ScalarMappable(norm=norm, cmap=cmap), cax=cax, orientation="horizontal", ticks=bounds)
+    cb = fig.colorbar(plt.cm.ScalarMappable(norm=norm, cmap=cmap), cax=cax, orientation="horizontal", ticks=TICKS)
     cb.outline.set_edgecolor("#8a8984")
     cb.set_label(legend, fontsize=9, color="#4A5F50")
     cb.ax.tick_params(labelsize=8.5, colors="#4A5F50")
@@ -153,26 +154,23 @@ def main() -> None:
     rows = read_dbf(ZONES_DBF)
     boundaries = json.loads(BOUNDARIES.read_text(encoding="utf-8"))
 
-    # Observed 2013-2025
-    obs = pd.read_csv(OBSERVED)
-    g = obs.groupby("SECTOR_STATION").agg(above=("EXCEEDS_WHO", "mean"),
-                                          bad=("TIPO_DIA", lambda s: (s == "Bad").mean())) * 100
-    draw(g["above"].to_dict(),
-         {s: f"{r.above:.0f}% above · {r.bad:.1f}% Bad" for s, r in g.iterrows()},
-         [0, 5, 10, 15, 20, 25, 30, 35],
-         "Observed share of days above a WHO guideline · 2013–2025",
-         "% of days above at least one WHO guideline (observed, RSQA)",
-         "exceedance_zones_observed_2013_2025", zones, rows, boundaries)
-
-    # Scenarios 2041-2060 (model predictions), one common colour scale
     fut = pd.read_csv(FUTURE)
-    bounds = [32.5, 35, 37.5, 40, 42.5, 45, 47.5, 50]
+    assert fut["PCT_ABOVE_GUIDELINE"].between(*SCALE).all(), "values outside the common colour scale"
+
+    # Control 2013-2020 (baseline): observed temperatures with the weather of other years, same models
+    t = fut[fut["PERIOD"].str.startswith("Control")].set_index("SECTOR_STATION")
+    draw(t["PCT_ABOVE_GUIDELINE"].to_dict(),
+         {s: f"{r.PCT_ABOVE_GUIDELINE:.0f}% above · {r.PCT_BAD:.1f}% Bad" for s, r in t.iterrows()},
+         "Predicted share of days above a WHO guideline · Control 2013–2020",
+         "% of days predicted above at least one WHO guideline (same scale in the four maps)",
+         "exceedance_zones_control_2013_2020", zones, rows, boundaries)
+
+    # Scenarios 2041-2060
     for scenario, code in SCENARIOS.items():
         t = fut[fut["PERIOD"] == scenario].set_index("SECTOR_STATION")
         draw(t["PCT_ABOVE_GUIDELINE"].to_dict(),
              {s: f"{r.PCT_ABOVE_GUIDELINE:.0f}% above ({r.CHANGE_VS_CONTROL:+.1f}) · {r.PCT_BAD:.1f}% Bad"
               for s, r in t.iterrows()},
-             bounds,
              f"Predicted share of days above a WHO guideline · {scenario} · 2041–2060",
              "% of days predicted above at least one WHO guideline (in brackets: change vs control 2013–2020)",
              f"exceedance_zones_{code}_2041_2060", zones, rows, boundaries)

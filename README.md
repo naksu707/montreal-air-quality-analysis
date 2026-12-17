@@ -15,7 +15,7 @@
 </div>
 
 > [!NOTE]
-> **Status: in progress** · Air-quality data built and cleaned · Exploratory analysis done · Atmospheric data 2013–2020 received and joined · Prediction model next · CityLayers heatmap planned
+> **Status: in progress** · Air-quality data built and cleaned · Exploratory analysis done · Atmospheric data 2013–2020 received and joined · Prediction models done · Future projection 2041–2060 done
 
 ---
 
@@ -23,7 +23,7 @@
 
 How often does Montréal breathe clean air, which pollutant is responsible when it does not, and can the weather tell us in advance?
 
-This project builds a **clean daily air-quality dataset** from the city's monitoring network (RSQA), joins it with **atmospheric variables**, and trains a model that classifies each day as **good, acceptable or bad**. The predictions and a **heatmap** will be displayed in **[CityLayers](https://ngci.encs.concordia.ca/citylayers/login)**, the urban data platform of NGCI at Concordia.
+This project builds a **clean daily air-quality dataset** from the city's monitoring network (RSQA), joins it with **atmospheric variables**, and trains a model that classifies each day as **good, acceptable or bad**. The predictions will be displayed in **[CityLayers](https://ngci.encs.concordia.ca/citylayers/login)**, the urban data platform of NGCI at Concordia.
 
 ---
 
@@ -35,8 +35,8 @@ This project builds a **clean daily air-quality dataset** from the city's monito
 | 2 | **Review and clean** the daily data | `rsqa_daily_clean.csv` + quality log | Done |
 | 3 | **Explore** the daily data visually (*The Graphic Continuum*) | 12 figures + findings | Done |
 | 4 | **Join** air quality with atmospheric variables (2013–2020) and explore their relationship | `air_quality_atmospheric_daily.csv` + 8 figures | Done |
-| 5 | **Model**: classify days as Good / Acceptable / Bad | Trained model + evaluation | Next |
-| 6 | **Visualize**: predictions and heatmap in CityLayers | Map layers | Planned |
+| 5 | **Model**: classify days as Good / Acceptable / Bad | Trained models + evaluation, projection 2041–2060 | Done |
+| 6 | **Visualize**: predictions in CityLayers | Map layers | Planned |
 
 ---
 
@@ -46,7 +46,7 @@ This project builds a **clean daily air-quality dataset** from the city's monito
 
 | Dataset | Content | Source |
 |---|---|---|
-| **RSQA – Multi-Polluants (en continu)**, 2013–2025 | Hourly NO₂, O₃ and PM2.5, about 1.25 M rows | [donnees.montreal.ca](https://donnees.montreal.ca/fr/dataset/rsqa-polluants-gazeux) |
+| **RSQA – Multi-pollutants (continuous)**, 2013–2025 | Hourly NO₂, O₃ and PM2.5, about 1.25 M rows | [donnees.montreal.ca](https://donnees.montreal.ca/fr/dataset/rsqa-polluants-gazeux) |
 | **RSQA – Liste des stations** | Location, status and monitoring region of each station | [donnees.montreal.ca](https://donnees.montreal.ca/fr/dataset/rsqa-liste-des-stations) |
 
 *Licence: CC-BY 4.0, Ville de Montréal.*
@@ -200,14 +200,16 @@ SSP5-8.5) are combined with the rest of the weather of 2013–2020 (10 realizati
 regression per sector** predicts the type of each day. Emissions are kept as in 2013–2020. Method and
 limitations: [`Joined data (air quality + atmospheric)/README.md`](Joined%20data%20(air%20quality%20%2B%20atmospheric)/README.md), section 6.
 
-**Maps by zone of influence of each station.** The observed map shows the real share of days above at least
-one WHO guideline in 2013–2025. The scenario maps show the share predicted for 2041–2060 and, in brackets, the
-change against the model's control 2013–2020; the models predict more polluted days than really happen, so the
-change is the value to read. Maps and script in [`maps/`](maps/).
+**Maps by zone of influence of each station.** Each map shows the share of days predicted above at least one
+WHO guideline. The control 2013–2020 is the baseline: the same models fed with the observed temperatures. The
+four maps share **one colour scale** (yellow → orange → red), so a zone that turns more orange or red gains
+polluted days. In the scenario maps the change against the control is written in brackets. The models predict
+more polluted days than really happen, so the change, not the level, is the value to read. Maps and script in
+[`maps/`](maps/).
 
-| Observed 2013–2025 | SSP2-4.5 · 2041–2060 |
+| Control 2013–2020 | SSP2-4.5 · 2041–2060 |
 |---|---|
-| ![Observed exceedance by zone](maps/exceedance_zones_observed_2013_2025.png) | ![SSP2-4.5 exceedance by zone](maps/exceedance_zones_ssp245_2041_2060.png) |
+| ![Control 2013–2020 exceedance by zone](maps/exceedance_zones_control_2013_2020.png) | ![SSP2-4.5 exceedance by zone](maps/exceedance_zones_ssp245_2041_2060.png) |
 | **SSP3-7.0 · 2041–2060** | **SSP5-8.5 · 2041–2060** |
 | ![SSP3-7.0 exceedance by zone](maps/exceedance_zones_ssp370_2041_2060.png) | ![SSP5-8.5 exceedance by zone](maps/exceedance_zones_ssp585_2041_2060.png) |
 
@@ -260,7 +262,7 @@ montreal-air-quality-analysis/
 ├── docs/                                 # Reference papers and reports
 ├── img/                                  # Maps used in this README
 └── maps/                                 # Maps in PDF and PNG
-    ├── make_maps.py                      # Exceedance maps by zone (observed and scenarios)
+    ├── make_maps.py                      # Exceedance maps by zone (control and scenarios)
     └── zones/                            # Zone of influence of each station (shapefile)
 ```
 
@@ -292,6 +294,13 @@ The methodological framework draws on the documents in [`docs/`](docs/), includi
 - **Schwabish, J. & Ribecca, S. (2014).** *The Graphic Continuum.* PolicyViz. Basis for the chart selection.
 - **Direction régionale de santé publique de Montréal (2023).** Air quality in Montréal report.
 - **Rowland et al. (2024).** Atmospheric variables and their relationship with air pollutants: temperature, wind, rainfall, temporal patterns and thermal inversions.
+- **Altamirano del Carmen, M. A., Estrada, F. & Gay-García, C. (2021).** A new method for assessing the performance of general circulation models based on their ability to simulate the response to observed forcing. *Journal of Climate*, 34(13), 5385–5402. https://doi.org/10.1175/JCLI-D-20-0510.1
+- **Knutti, R., Masson, D. & Gettelman, A. (2013).** Climate model genealogy: Generation CMIP5 and how we got there. *Geophysical Research Letters*, 40(6), 1194–1199. https://doi.org/10.1002/grl.50256
+- **Eyring, V., Bony, S., Meehl, G. A., Senior, C. A., Stevens, B., Stouffer, R. J. & Taylor, K. E. (2016).** Overview of the Coupled Model Intercomparison Project Phase 6 (CMIP6) experimental design and organization. *Geoscientific Model Development*, 9(5), 1937–1958. https://doi.org/10.5194/gmd-9-1937-2016
+- **Fick, S. E. & Hijmans, R. J. (2017).** WorldClim 2: new 1-km spatial resolution climate surfaces for global land areas. *International Journal of Climatology*, 37(12), 4302–4315. https://doi.org/10.1002/joc.5086
+- **Cordano, E. & Eccel, E. (2016).** Tools for stochastic weather series generation in R environment. *Italian Journal of Agrometeorology*, 21(3), 31–42. https://doi.org/10.19199/2016.3.2038-5625.031
+- **Cordano, E. & Eccel, E. (2025).** *RMAWGEN: Multi-Site Auto-Regressive Weather GENerator* (R package version 1.3.9.3). https://doi.org/10.32614/CRAN.package.RMAWGEN
+- **IPCC (2023).** *Climate Change 2023: Synthesis Report. Contribution of Working Groups I, II and III to the Sixth Assessment Report of the Intergovernmental Panel on Climate Change* (Core Writing Team, H. Lee & J. Romero, Eds.). IPCC, Geneva. https://doi.org/10.59327/IPCC/AR6-9789291691647
 - Spanish-language studies and monitoring protocols on atmospheric variables and pollutant behaviour.
 
 ---
@@ -304,8 +313,9 @@ The methodological framework draws on the documents in [`docs/`](docs/), includi
 - [x] Atmospheric data 2013–2020
 - [x] Exploratory visual analysis (*The Graphic Continuum*)
 - [x] Join air quality and atmospheric data (2013–2020) and exploratory analysis
-- [ ] Prediction model and evaluation
-- [ ] Heatmap and predictions in CityLayers
+- [x] Prediction models and evaluation
+- [x] Future projection 2041–2060 (three climate scenarios)
+- [ ] Predictions in CityLayers
 - [ ] Comparison with Cali, Colombia
 
 ---

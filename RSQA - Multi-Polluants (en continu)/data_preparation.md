@@ -125,7 +125,7 @@ them, recorded in the `DATA_SOURCE` column:
 **Why the current network**
 
 1. **The model supports decisions with the data that will keep being published.** Those data come from
-   the open stations, so the model is built on the **current** sectors. Predictions and the heatmap are
+   the open stations, so the model is built on the **current** sectors. Predictions are
    displayed in CityLayers on the same sectors. A model built on the sectors of closed stations would
    describe places where nothing will be measured. When the RSQA opens a new station, it is placed to
    recover the information of the sector, so the sector boundaries stay the same.
